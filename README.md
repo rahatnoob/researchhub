@@ -14,6 +14,20 @@ A web app for running a university research lab or department. It brings the lab
 - **Account security**: email verification, password reset, two-step login, device list and a leaked-password check.
 - **Light and dark themes.**
 
+## Screenshots
+
+All names and data shown are the sample data from `npm run db:setup`.
+
+<img src="docs/screenshots/dashboard.png" width="100%" alt="Supervisor dashboard with counts of groups, tasks to review and papers to approve, and charts of tasks by status and papers per stage">
+
+| | |
+| --- | --- |
+| <img src="docs/screenshots/project-board.png" alt="Kanban board of the IoT project with To do, In progress, In review and Done columns"><br>Kanban board | <img src="docs/screenshots/project-board-dark.png" alt="The same kanban board in the dark theme"><br>Kanban board, dark theme |
+| <img src="docs/screenshots/paper-pipeline.png" alt="Paper page with the pipeline stepper at Internal review, approval buttons and manuscript versions"><br>Paper pipeline | <img src="docs/screenshots/project-timeline.png" alt="Project timeline with task bars coloured by status, milestone diamonds and a line marking today"><br>Project timeline |
+| <img src="docs/screenshots/dashboard-mobile.png" width="260" alt="Supervisor dashboard on a phone-sized screen, with the menu across the top"><br>Dashboard on a phone | |
+
+## Roles
+
 There are three roles:
 
 | Role | Can |
