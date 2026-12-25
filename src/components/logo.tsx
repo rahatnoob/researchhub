@@ -1,0 +1,35 @@
+// The lab's logo and name (from the admin settings), used in the sidebar
+// and on the login/register pages. Without an uploaded logo, the
+// built-in book icon is shown in the accent colour.
+import { getSettings, logoUrl } from "@/lib/settings";
+
+export async function Logo({ withText = false, withDescription = false }: { withText?: boolean; withDescription?: boolean }) {
+  const settings = await getSettings();
+  const logo = logoUrl(settings);
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      {logo ? (
+        // A plain <img>: the logo is tiny, and next/image would need extra config
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logo} alt="" className="size-9 shrink-0 rounded-lg object-contain" />
+      ) : (
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-5" aria-hidden>
+            <path d="M4 19.5V5a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2Zm0 0A2 2 0 0 0 6 22h12" />
+            <path d="M9 8h5M9 11h3" strokeLinecap="round" />
+          </svg>
+        </span>
+      )}
+      {withText && (
+        <span className="min-w-0">
+          <span data-testid="lab-name" className="block truncate text-lg leading-tight font-semibold text-slate-900">
+            {settings.labName}
+          </span>
+          {withDescription && settings.labDescription && (
+            <span className="block truncate text-xs text-slate-500">{settings.labDescription}</span>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}

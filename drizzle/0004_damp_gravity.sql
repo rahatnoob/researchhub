@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `manuscript_versions_number_idx` ON `manuscript_versions` (`submission_id`,`version`);

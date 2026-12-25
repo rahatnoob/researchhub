@@ -1,0 +1,13 @@
+# Dependabot opens a pull request each week when an npm package has an update,
+# so security fixes don't go unnoticed. Review and test each one before merging.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      # Next.js and React change together, so update them in one pull request
+      next-and-react:
+        patterns: ["next", "eslint-config-next", "react", "react-dom", "@types/react", "@types/react-dom"]
