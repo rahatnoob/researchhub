@@ -1,7 +1,11 @@
 // =============================================================
 // NOTIFY — the one place that creates notifications.
 //
-//   await notify({ userIds: [a, b], message: "...", link: "/tasks/1", actorId: user.id, kind: "assigned" });
+//   await notify({ userIds: [a, b], message: "...", link: "/tasks/1", actorId: user.id, groupId, kind: "assigned" });
+//
+// `groupId` is required: for anything about a group (its projects, tasks,
+// papers), only people who can STILL view that group are told, so an author who
+// left doesn't keep hearing about it. Pass null for personal messages.
 //
 // It skips the person who did the action (you don't need to be told
 // about your own comment), removes duplicate ids and empty values.
@@ -19,6 +23,7 @@ import { after } from "next/server";
 import { inArray } from "drizzle-orm";
 import { db, type DbOrTx } from "@/db";
 import { notifications, users } from "@/db/schema";
+import { groupViewers } from "./comments";
 import { renderEmail, sendEmail } from "./email";
 import { wantsEmail, wantsPush, type NotifyKind } from "./notify-prefs";
 import { sendPush } from "./push";
@@ -31,11 +36,16 @@ export async function notify(
     message,
     link,
     actorId,
+    groupId,
     kind,
-  }: { userIds: (string | null | undefined)[]; message: string; link?: string; actorId: string; kind?: NotifyKind },
+  }: { userIds: (string | null | undefined)[]; message: string; link?: string; actorId: string; groupId: string | null; kind?: NotifyKind },
   tx: DbOrTx = db,
 ) {
-  const recipients = [...new Set(userIds)].filter((id): id is string => !!id && id !== actorId);
+  let recipients = [...new Set(userIds)].filter((id): id is string => !!id && id !== actorId);
+  if (groupId && recipients.length) {
+    const viewers = new Set((await groupViewers(groupId, tx)).map((v) => v.id));
+    recipients = recipients.filter((id) => viewers.has(id));
+  }
   if (recipients.length === 0) return;
   await tx.insert(notifications).values(recipients.map((userId) => ({ userId, message, link: link ?? null })));
   after(() => deliver(recipients, message, link ?? "/notifications", kind));

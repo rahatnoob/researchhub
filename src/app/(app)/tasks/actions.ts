@@ -133,7 +133,7 @@ export async function createTask(_prev: FormState, formData: FormData): Promise<
       })
       .returning({ id: tasks.id });
     // Tell the assignee, unless they assigned it to themselves
-    await notify({ userIds: [d.assigneeId], message: `${user.name} assigned you "${d.title}"`, link: `/tasks/${task.id}`, actorId: user.id, kind: "assigned" }, tx);
+    await notify({ userIds: [d.assigneeId], message: `${user.name} assigned you "${d.title}"`, link: `/tasks/${task.id}`, actorId: user.id, groupId: project.groupId, kind: "assigned" }, tx);
     await logActivity({
       actorId: user.id,
       action: `created task "${d.title}"`,
@@ -191,7 +191,7 @@ export async function moveTask(taskId: string, status: string): Promise<{ error?
 
     // Ready for review → tell the group's supervisor
     if (to === "in_review") {
-      await notify({ userIds: [supervisorId], message: `${user.name} moved "${task.title}" to In review`, link: `/tasks/${task.id}`, actorId: user.id, kind: "review" }, tx);
+      await notify({ userIds: [supervisorId], message: `${user.name} moved "${task.title}" to In review`, link: `/tasks/${task.id}`, actorId: user.id, groupId: loaded.project.groupId, kind: "review" }, tx);
     }
     // The supervisor finished reviewing (approved, or asked for changes) → tell the assignee
     const reviewed = canManage && (to === "done" || (from === "in_review" && to === "in_progress"));
@@ -202,6 +202,7 @@ export async function moveTask(taskId: string, status: string): Promise<{ error?
           message: to === "done" ? `${user.name} marked "${task.title}" as Done` : `${user.name} requested changes on "${task.title}"`,
           link: `/tasks/${task.id}`,
           actorId: user.id,
+          groupId: loaded.project.groupId,
         },
         tx,
       );
@@ -295,7 +296,7 @@ export async function updateTask(_prev: FormState, formData: FormData): Promise<
       })
       .where(eq(tasks.id, task.id));
     if (newAssignee !== task.assigneeId) {
-      await notify({ userIds: [newAssignee], message: `${user.name} assigned you "${d.title}"`, link: `/tasks/${task.id}`, actorId: user.id, kind: "assigned" }, tx);
+      await notify({ userIds: [newAssignee], message: `${user.name} assigned you "${d.title}"`, link: `/tasks/${task.id}`, actorId: user.id, groupId: loaded.project.groupId, kind: "assigned" }, tx);
     }
     await logActivity({
       actorId: user.id,
@@ -393,7 +394,7 @@ export async function updateTaskField(taskId: string, field: string, value: stri
   await db.transaction(async (tx) => {
     await tx.update(tasks).set(change).where(eq(tasks.id, task.id));
     if (name === "assigneeId" && v && v !== task.assigneeId) {
-      await notify({ userIds: [v], message: `${user.name} assigned you "${task.title}"`, link: `/tasks/${task.id}`, actorId: user.id, kind: "assigned" }, tx);
+      await notify({ userIds: [v], message: `${user.name} assigned you "${task.title}"`, link: `/tasks/${task.id}`, actorId: user.id, groupId: loaded.project.groupId, kind: "assigned" }, tx);
     }
     const what = { title: "title", assigneeId: "assignee", priority: "priority", dueDate: "due date", startDate: "start date" }[name];
     await logActivity(

@@ -11,7 +11,7 @@ import { and, desc, eq, max } from "drizzle-orm";
 import { db } from "@/db";
 import { groupMembers, manuscriptVersions, researchGroups, reviewDecisions, submissionAuthors, submissions } from "@/db/schema";
 import type { CurrentUser } from "./auth";
-import { canViewGroup } from "./groups";
+import { canManageGroup, canViewGroup } from "./groups";
 import type { PipelineState } from "./pipeline";
 
 export async function canViewSubmission(user: CurrentUser, submission: { groupId: string }) {
@@ -33,7 +33,7 @@ export async function getSubmissionAccess(user: CurrentUser, submissionId: strin
     .where(eq(submissions.id, submissionId));
   if (!row) return undefined;
   const { submission, group } = row;
-  const isManager = user.role === "admin" || group.supervisorId === user.id;
+  const isManager = canManageGroup(user, group);
   const [[member], [author]] = await Promise.all([
     isManager
       ? Promise.resolve([{ userId: user.id }])

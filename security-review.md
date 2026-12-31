@@ -1,14 +1,15 @@
 # ResearchHub security review
 
 The app's security status. It covers the two reviews done before going
-live and a third review of the features added after that.
+live, a third review of the features added after that, and a fourth
+round of fixes (#12 to #21).
 Each fix has a Playwright test, and each test failed on the old code
 before the fix (except where noted).
 
-**Status:** 11 issues found: 10 fixed in code (2 of them hardening of
+**Status:** 21 issues found: 20 fixed in code (2 of them hardening of
 problems that couldn't be reached), and #7 resolved by email
 verification once email is set up (see the summary table).
-Full suite: 197 tests pass, and `npm run lint` and `npm run build` pass.
+Full suite: 219 tests pass, and `npm run lint` and `npm run build` pass.
 
 ---
 
@@ -27,6 +28,16 @@ Full suite: 197 tests pass, and `npm run lint` and `npm run build` pass.
 | 9 | Crossref's answer was read whole before its size was checked | Low | Hardened (review 3) |
 | 10 | A push link like `/\evil.example` would open another site | Low | Hardened, wasn't reachable (review 3) |
 | 11 | BibTeX `@string` macros crashed the parser; expanding them could blow a file up | Low | Fixed while testing parser abuse |
+| 12 | A pending "change email" link still worked after a password change | High | Fixed |
+| 13 | Parallel logins got past the 5-failure lockout | High | Fixed |
+| 14 | Changing a password had no rate limit, log entry or email | Medium | Fixed |
+| 15 | A "verify email" link worked without logging in | Medium | Fixed |
+| 16 | Two-step setup started without the password | Medium | Fixed |
+| 17 | The secret calendar link survived a password change | Medium | Fixed |
+| 18 | Demoted supervisors kept control of their groups | Medium | Fixed |
+| 19 | The venue could be changed, and the paper resubmitted unapproved, during a revision | Medium | Fixed |
+| 20 | People who left a group still got its notifications | Low | Fixed |
+| 21 | Names could carry links into emails | Low | Fixed |
 
 ---
 
@@ -183,6 +194,100 @@ abusive file…" (deep nesting, 1,100 entries, broken files).
 
 ---
 
+## Fourth round (#12 to #21)
+
+The tests for #13 to #21 are in `hardening.spec.ts`. No database migration was needed.
+
+### 12. Change-email links survived a password change — fixed
+**Problem:** someone who got into an account (and knew its password) could
+ask to change its email to their own address and keep the link, which works
+for 24 hours. The owner is told by email and advised to change the password,
+but that didn't cancel the link. The attacker could still click it
+afterwards, then use "Forgot password" to take over the account.
+
+**Fix:** `cancelTokensOnPasswordChange()` in `src/lib/email-tokens.ts` uses up
+all of the user's unused change-email and reset links. It runs in the same
+transaction as the new password in all three places a password can change:
+`resetPassword`, `changePassword` and the admin's `resetUserPassword`. The
+helper only accepts a transaction, so it can't be called outside one by mistake.
+
+Tests: `account-security.spec.ts` "a password change cancels pending email
+links" (one per case). Each clicks the button on a link page that was already
+open, then opens the old links again. All three failed before the fix.
+
+### 13. Parallel logins got past the lockout — fixed
+**Problem:** a login first counted earlier failures, then checked the password
+(slow), and only then saved its own failure. Logins sent at the same moment
+all counted 0. In the test, 40 parallel wrong logins got all 40 passwords checked.
+
+**Fix:** `claimLoginAttempt()` saves the attempt *before* the password check,
+in one SQL statement that also checks both limits. A right password removes it.
+Now 5 are checked and 35 refused, with the same messages for real and unknown emails.
+
+### 14. Changing a password was unlimited and silent — fixed
+**Problem:** with a stolen session, someone could guess the current password
+without limit, and the owner was never told about a change.
+
+**Fix:** 10 tries an hour per user; wrong tries and changes are in the security
+log (`password_change_failed`, `password_changed`); the user gets an email after
+a change and after an admin reset. The emails never contain a password.
+
+### 15. "Verify email" links worked for anyone — fixed
+**Problem:** someone could sign up with *your* address, and your one click on
+the emailed link confirmed *their* account.
+
+**Fix:** the link works only while logged in as that same account. Others are
+asked to log in first. The page and the action both check. Change-email links
+still work logged out, as before.
+
+### 16. Two-step setup started without the password — fixed
+**Problem:** someone with a stolen session (or at an unlocked computer) could
+switch two-step login on with their own phone and lock the owner out. An
+unfinished setup also showed its key to anyone who opened the page.
+
+**Fix:** starting needs the current password (10 tries an hour). The key is
+shown once, to the browser that typed the password; a reload starts again.
+
+### 17. The calendar link survived a password change — fixed
+**Fix:** `calendarTokenHash` is cleared together with the new password in all
+three places. The emails tell the user to make a new link.
+
+### 18. Demoted supervisors kept control — fixed
+**Problem:** permission checks only asked "is this person named on the group?",
+not "are they still a supervisor?".
+
+**Fix:** changing someone to researcher is refused while they supervise groups,
+and the message names the groups. `isGroupSupervisor()` in `src/lib/groups.ts`
+now also requires the supervisor role, and groups, projects, tasks, papers,
+comments, search, live updates, the calendar and the digest follow it. (An admin
+named on a group keeps its review list in the digest: admins may review everything.)
+
+### 19. Changing the venue during a revision — fixed
+**Problem:** the venue could be swapped while its reviewers waited for the
+revised paper. That cleared the approval, but the paper could still be resubmitted.
+
+**Fix:** the server refuses a different venue during a revision and the field is
+switched off. "Resubmit" needs an approval, checked again in the update itself.
+Papers that already lost theirs aren't stuck: the supervisor can approve during
+a revision if there is no approval.
+
+### 20. Notifications after leaving a group — fixed
+**Problem:** authors and task creators who had left a group still got its
+notifications and emails, with titles and names in them.
+
+**Fix:** `notify()` now requires a `groupId` and tells only people who can still
+view that group. Personal messages pass `null`.
+
+### 21. Links in names — fixed
+**Problem:** a name like "Win at evil.com" was sent to any address through the
+verification email.
+
+**Fix:** `PersonNameSchema` in `src/lib/names.ts` refuses "://", "www.", web
+addresses with common endings, and line breaks. Names like "Dr.Khan" still
+work. The verification email no longer contains the name.
+
+---
+
 ## Checked, nothing to fix
 - **Access to other people's data (IDOR):** every page, action and API route loads the record and checks access on the server (`getProjectAccess`, `getSubmissionAccess`, `canViewGroup`, ownership of comments, notifications and invites).
 - **Input validation:** every action uses zod with length limits. Search escapes `%` and `_`.
@@ -203,5 +308,5 @@ abusive file…" (deep nesting, 1,100 entries, broken files).
 ## Worth knowing
 - **A push endpoint follows the last person who signed up with it.** If two people use the same browser profile one after the other, notifications go to whoever enabled them last. That is how push works on a shared device. Endpoints are secret, long URLs, so nobody can take over someone else's.
 - **Unsubscribe links don't expire.** They can only turn emails *off* for the person they were sent to, and the setting can be turned back on under My account.
-- **Changing a supervisor's role doesn't remove group control.** A group's leader comes from its "supervisor" setting, not from the user's role. If an admin changes a supervisor to "researcher", that person still manages their groups. Change each group's supervisor first.
+- **A small race remains in #12.** An email change requested in the same split second as a password change could be saved just after the old links were cancelled. It needs the old password and exact timing, and the old address is always told.
 - **The IP address comes from the `x-forwarded-for` header,** which is safe on Vercel because Vercel sets it. On another host, people could fake it and get around the per-address limits.

@@ -77,6 +77,7 @@ export type PipelineActor = { isAuthor: boolean; isManager: boolean };
 
 type Rule = {
   from: SubmissionStatus;
+  alsoFrom?: (s: PipelineState) => boolean; // a second, special case where it's allowed
   who: "author" | "manager";
   requires?: (s: PipelineState) => string | null; // a reason when NOT allowed yet
 };
@@ -89,6 +90,9 @@ const RULES: Record<PipelineAction, Rule> = {
   },
   approve: {
     from: "internal_review",
+    // A paper in revision normally keeps its approval, and resubmitting needs
+    // one. If it's missing, the supervisor can give it here (it stays in revision).
+    alsoFrom: (s) => s.status === "revision" && !s.approved,
     who: "manager",
     requires: (s) => (s.approved ? "It's already approved." : null),
   },
@@ -105,7 +109,11 @@ const RULES: Record<PipelineAction, Rule> = {
     from: "revision",
     who: "author",
     requires: (s) =>
-      s.latestVersion > (s.latestDecisionVersion ?? 0) ? null : "Upload a revised version before resubmitting.",
+      !s.approved
+        ? "The supervisor must approve it first."
+        : s.latestVersion > (s.latestDecisionVersion ?? 0)
+          ? null
+          : "Upload a revised version before resubmitting.",
   },
   mark_published: { from: "accepted", who: "author" },
   start_over: { from: "rejected", who: "author" },
@@ -114,7 +122,7 @@ const RULES: Record<PipelineAction, Rule> = {
 // null = allowed. Otherwise a short reason, shown to the user.
 export function checkAction(state: PipelineState, actor: PipelineActor, action: PipelineAction): string | null {
   const rule = RULES[action];
-  if (state.status !== rule.from) {
+  if (state.status !== rule.from && !rule.alsoFrom?.(state)) {
     return `That can't be done while the paper is "${SUBMISSION_STATUS_LABEL[state.status]}".`;
   }
   const roleOk = rule.who === "manager" ? actor.isManager : actor.isAuthor || actor.isManager;

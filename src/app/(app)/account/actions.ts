@@ -15,12 +15,14 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { DIGEST_FREQUENCIES, NOTIFY_KINDS, pushSubscriptions, sessions, users, type NotifyPrefs } from "@/db/schema";
-import { sendChangeEmailLinks } from "@/lib/account-emails";
+import { sendChangeEmailLinks, sendNoticeLater } from "@/lib/account-emails";
 import { requireUser } from "@/lib/auth";
 import { appUrl, emailEnabled } from "@/lib/config";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { revokeSession } from "@/lib/devices";
+import { cancelTokensOnPasswordChange } from "@/lib/email-tokens";
 import type { FormState } from "@/lib/form-state";
+import { PersonNameSchema } from "@/lib/names";
 import { leakedPasswordError } from "@/lib/password-checks";
 import { NewPasswordSchema, checkPassword, hashPassword } from "@/lib/passwords";
 import { rateLimit } from "@/lib/rate-limit";
@@ -29,7 +31,7 @@ import { createSession } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 
 const ProfileSchema = z.object({
-  name: z.string().trim().min(2, "Name must be at least 2 characters").max(80, "Keep the name under 80 characters"),
+  name: PersonNameSchema,
   designation: z.string().trim().max(80, "Keep it under 80 characters"),
 });
 
@@ -61,6 +63,9 @@ const PasswordSchema = z
 
 // Changing the password raises the session version: every OTHER device is
 // logged out, and this browser gets a fresh cookie so it stays logged in.
+// Pending "change email" and "reset" links and the secret calendar link stop
+// working too. Limited per user, so a stolen session can't be used to guess the
+// password; wrong tries and changes are logged, and the user gets an email.
 export async function changePassword(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser({ allowPasswordChange: true });
   const parsed = PasswordSchema.safeParse({
@@ -70,24 +75,36 @@ export async function changePassword(_prev: FormState, formData: FormData): Prom
   });
   if (!parsed.success) return { errors: z.flattenError(parsed.error).fieldErrors };
 
+  const limit = await rateLimit("changePassword", user.id, user.id);
+  if (!limit.ok) return { message: limit.message };
+
   const [row] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, user.id));
   if (!row || !(await checkPassword(parsed.data.currentPassword, row.passwordHash))) {
+    await logSecurityEvent({ type: "password_change_failed", userId: user.id, email: user.email, detail: "Wrong current password when changing the password" });
     return { errors: { currentPassword: ["That isn't your current password"] } };
   }
   const leaked = await leakedPasswordError(parsed.data.newPassword, user.email);
   if (leaked) return { errors: { newPassword: [leaked] } };
 
-  const [updated] = await db
-    .update(users)
-    .set({
-      passwordHash: await hashPassword(parsed.data.newPassword),
-      mustChangePassword: false,
-      sessionVersion: sql`${users.sessionVersion} + 1`,
-    })
-    .where(eq(users.id, user.id))
-    .returning({ sessionVersion: users.sessionVersion });
+  // Hash first: it's slow on purpose, and a transaction makes other writes wait
+  const passwordHash = await hashPassword(parsed.data.newPassword);
+  const updated = await db.transaction(async (tx) => {
+    await cancelTokensOnPasswordChange(user.id, tx);
+    const [changed] = await tx
+      .update(users)
+      .set({ passwordHash, calendarTokenHash: null, mustChangePassword: false, sessionVersion: sql`${users.sessionVersion} + 1` })
+      .where(eq(users.id, user.id))
+      .returning({ sessionVersion: users.sessionVersion });
+    return changed;
+  });
   await revokeOthers(user.id, user.sessionId);
   await createSession(user.id, updated.sessionVersion, user.sessionId); // stay logged in here
+  await logSecurityEvent({ type: "password_changed", userId: user.id, email: user.email, detail: "Password changed on the account page" });
+  sendNoticeLater(user.email, "Your password was changed", [
+    "The password for your account was just changed, and your other devices were logged out.",
+    "If you used a calendar link, it stopped working. You can make a new one on your account page.",
+    "If this wasn't you, use \"Forgot password?\" on the login page right away and tell your lab admin.",
+  ]);
   revalidatePath("/", "layout");
   return { success: "Password changed. Other devices have been logged out." };
 }

@@ -10,13 +10,14 @@ import { redirect } from "next/navigation";
 import { and, count, eq, gte, isNull, lt, min, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { emailTokens, groupInvites, loginAttempts, recoveryCodes, sessions, users } from "@/db/schema";
+import { groupInvites, loginAttempts, recoveryCodes, sessions, users } from "@/db/schema";
 import { sendNoticeLater, sendResetEmailLater, sendVerificationEmail } from "@/lib/account-emails";
 import { totpAvailable } from "@/lib/config";
 import { startSession } from "@/lib/devices";
-import { consumeEmailToken, findEmailToken } from "@/lib/email-tokens";
+import { cancelTokensOnPasswordChange, consumeEmailToken, findEmailToken } from "@/lib/email-tokens";
 import { createPendingLogin, deletePendingLogin, deleteSession, getPendingLogin, getSession } from "@/lib/session";
 import type { FormState } from "@/lib/form-state";
+import { PersonNameSchema } from "@/lib/names";
 import { NewPasswordSchema, checkPassword, fakePasswordCheck, hashPassword } from "@/lib/passwords";
 import { leakedPasswordError } from "@/lib/password-checks";
 import { rateLimit } from "@/lib/rate-limit";
@@ -67,7 +68,7 @@ async function lockedMinutesWhere(where: SQL | undefined, max: number) {
   return Math.max(1, Math.ceil((row.oldest.getTime() + LOCKOUT_MS - Date.now()) / 60_000));
 }
 
-// The longer of the two locks for this email + address
+// The longer of the two locks for this email + address (for the message)
 async function lockedMinutes(email: string, ip: string) {
   const [forEmail, forIp] = await Promise.all([
     lockedMinutesWhere(and(eq(loginAttempts.email, email), eq(loginAttempts.ip, ip)), MAX_FAILURES),
@@ -76,10 +77,22 @@ async function lockedMinutes(email: string, ip: string) {
   return Math.max(forEmail, forIp);
 }
 
-// Remember a failed login, and clean up failures too old to matter
-async function recordFailure(email: string, ip: string) {
-  await db.insert(loginAttempts).values({ email, ip });
-  await db.delete(loginAttempts).where(lt(loginAttempts.createdAt, new Date(Date.now() - LOCKOUT_MS)));
+// Count this try as a failure BEFORE the password is checked, and only if
+// neither lock applies. The count and the insert are ONE statement, and SQLite
+// runs writes one at a time, so parallel logins can't all pass the check
+// before any failure is saved. A right password removes the row again.
+// Returns the row's id, or null when locked.
+async function claimLoginAttempt(email: string, ip: string) {
+  const id = crypto.randomUUID();
+  const now = Math.floor(Date.now() / 1000); // timestamps are stored in seconds
+  const since = now - LOCKOUT_MS / 1000;
+  const claimed = await db.all(sql`
+    insert into login_attempts (id, email, ip, created_at)
+    select ${id}, ${email}, ${ip}, ${now}
+    where (select count(*) from login_attempts where email = ${email} and ip = ${ip} and created_at >= ${since}) < ${MAX_FAILURES}
+      and (select count(*) from login_attempts where ip = ${ip} and created_at >= ${since}) < ${MAX_FAILURES_PER_IP}
+    returning id`);
+  return claimed.length === 1 ? id : null;
 }
 
 export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -98,8 +111,9 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
 
   // Locked? Refuse before even checking the password. The message is the same
   // for real and unknown emails, so it doesn't reveal who has an account.
-  const minutes = await lockedMinutes(email, ip);
-  if (minutes > 0) {
+  const attemptId = await claimLoginAttempt(email, ip);
+  if (!attemptId) {
+    const minutes = Math.max(1, await lockedMinutes(email, ip));
     await logSecurityEvent({ type: "login_locked", email, detail: "Login refused: too many failed attempts" });
     return {
       message: `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
@@ -114,13 +128,15 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
   // (An unknown email still runs a password check, so it takes just as long.)
   const passwordOk = user ? await checkPassword(password, user.passwordHash) : (await fakePasswordCheck(), false);
   if (!user || !passwordOk) {
-    await recordFailure(email, ip);
+    // The attempt stays recorded. Clean up those too old to matter.
+    await db.delete(loginAttempts).where(lt(loginAttempts.createdAt, new Date(Date.now() - LOCKOUT_MS)));
     await logSecurityEvent({ type: "login_failed", email, detail: user ? "Wrong password" : "Unknown email" });
     return { message: "Invalid email or password.", values: { email: typedEmail } };
   }
 
   // Only someone who knows the right password learns the account is disabled
   if (user.disabled) {
+    await db.delete(loginAttempts).where(eq(loginAttempts.id, attemptId)); // the password was right
     await logSecurityEvent({ type: "login_failed", userId: user.id, email, detail: "Account is disabled" });
     return { message: "This account has been disabled. Please contact your lab admin.", values: { email: typedEmail } };
   }
@@ -214,7 +230,7 @@ export async function verifyTwoStepLogin(_prev: FormState, formData: FormData): 
 
 const RegisterSchema = z
   .object({
-    name: z.string().trim().min(2, "Name must be at least 2 characters").max(80, "Keep the name under 80 characters"),
+    name: PersonNameSchema,
     email: z.email("Enter a valid email address").max(254).trim().toLowerCase(),
     designation: z.string().trim().max(80, "Keep it under 80 characters").optional(),
     password: NewPasswordSchema,
@@ -298,7 +314,7 @@ export async function register(_prev: FormState, formData: FormData): Promise<Fo
   // until they click the link (see requireUser). The send is awaited so a
   // failure can be shown there; a failure never stops the sign-up.
   await startSession({ id: created.id, email, sessionVersion: created.sessionVersion });
-  await sendVerificationEmail({ id: created.id, email, name });
+  await sendVerificationEmail({ id: created.id, email });
   redirect("/dashboard");
 }
 
@@ -361,18 +377,16 @@ export async function resetPassword(_prev: FormState, formData: FormData): Promi
 
   const passwordHash = await hashPassword(parsed.data.password);
   // One transaction: use up the token (refused if another request used it
-  // first), use up EVERY reset token of this user, change the password,
-  // and raise the session version (logs out every device).
+  // first), cancel this user's other reset and change-email links, change the
+  // password, and raise the session version (logs out every device).
   const changed = await db.transaction(async (tx) => {
     if (!(await consumeEmailToken(found.id, tx))) return false;
-    await tx
-      .update(emailTokens)
-      .set({ usedAt: new Date() })
-      .where(and(eq(emailTokens.userId, user.id), eq(emailTokens.purpose, "reset"), isNull(emailTokens.usedAt)));
+    await cancelTokensOnPasswordChange(user.id, tx);
     await tx
       .update(users)
       .set({
         passwordHash,
+        calendarTokenHash: null, // the secret calendar link stops working too
         mustChangePassword: false,
         sessionVersion: sql`${users.sessionVersion} + 1`,
         // Clicking a link sent to the address proves the address works

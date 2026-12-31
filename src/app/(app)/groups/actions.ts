@@ -48,7 +48,7 @@ export async function acceptInvite(formData: FormData) {
     // onConflictDoNothing: if they're somehow already a member, don't crash
     await tx.insert(groupMembers).values({ groupId: group.id, userId: user.id, role: "member" }).onConflictDoNothing();
     await tx.update(groupInvites).set({ status: "accepted" }).where(eq(groupInvites.id, invite.id));
-    await notify({ userIds: [group.supervisorId], message: `${user.name} joined ${group.name}`, link: `/groups/${group.id}`, actorId: user.id }, tx);
+    await notify({ userIds: [group.supervisorId], message: `${user.name} joined ${group.name}`, link: `/groups/${group.id}`, actorId: user.id, groupId: group.id }, tx);
     await logActivity({
       actorId: user.id,
       action: `joined group ${group.name}`,

@@ -4,11 +4,12 @@
 //   • The token is 32 random bytes; the database keeps only its SHA-256 hash.
 //   • Single use: `used_at` is set when it's used.
 //   • A new token replaces older unused ones with the same purpose.
+//   • A password change cancels pending "change email" and "reset" links.
 // =============================================================
 
 import "server-only";
-import { and, eq, gt, isNull } from "drizzle-orm";
-import { db, type DbOrTx } from "@/db";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { db, type DbOrTx, type Tx } from "@/db";
 import { emailTokens, EMAIL_TOKEN_PURPOSES } from "@/db/schema";
 import { randomToken, sha256 } from "./crypto";
 
@@ -65,4 +66,15 @@ export async function consumeEmailToken(id: string, tx: DbOrTx = db) {
     .where(and(eq(emailTokens.id, id), isNull(emailTokens.usedAt), gt(emailTokens.expiresAt, new Date())))
     .returning({ id: emailTokens.id });
   return used.length === 1;
+}
+
+// Call this in the SAME transaction as every password change. Someone who got
+// into the account may have asked for a "change email" or "reset" link. If
+// those links still worked, they could take the account back after the owner
+// has changed the password. It only accepts a transaction, as a reminder.
+export async function cancelTokensOnPasswordChange(userId: string, tx: Tx) {
+  await tx
+    .update(emailTokens)
+    .set({ usedAt: new Date() })
+    .where(and(eq(emailTokens.userId, userId), inArray(emailTokens.purpose, ["change_email", "reset"]), isNull(emailTokens.usedAt)));
 }

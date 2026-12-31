@@ -101,6 +101,7 @@ export async function startSession(user: { id: string; email: string; sessionVer
     await notify({
       userIds: [user.id],
       actorId: "system",
+      groupId: null,
       message: `New sign-in from ${label}. If this wasn't you, change your password.`,
       link: "/account",
     });

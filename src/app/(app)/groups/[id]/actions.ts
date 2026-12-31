@@ -86,7 +86,8 @@ export async function inviteMember(_prev: FormState, formData: FormData): Promis
     await tx.insert(groupInvites).values({ groupId: group.id, email, invitedById: user.id });
     // People without an account yet will see the invite after they register with this email
     if (invitee) {
-      await notify({ userIds: [invitee.id], message: `You've been invited to join ${group.name}`, link: "/groups", actorId: user.id }, tx);
+      // groupId null: the invited person isn't in the group yet
+      await notify({ userIds: [invitee.id], message: `You've been invited to join ${group.name}`, link: "/groups", actorId: user.id, groupId: null }, tx);
     }
     await logActivity({
       actorId: user.id,

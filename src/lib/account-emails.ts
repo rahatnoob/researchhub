@@ -9,14 +9,15 @@ import { createEmailToken } from "./email-tokens";
 import { renderEmail, sendEmail, sendEmailLater } from "./email";
 
 // Sent after sign-up and by the "Resend link" button. Waits for the send,
-// so the page can say whether it worked.
-export async function sendVerificationEmail(user: { id: string; email: string; name: string }) {
+// so the page can say whether it worked. The name isn't in it: anyone can sign
+// up with someone else's address, and the name would carry their text there.
+export async function sendVerificationEmail(user: { id: string; email: string }) {
   const token = await createEmailToken(user.id, "verify");
   return sendEmail(
     await renderEmail({
       to: user.email,
       subject: "Confirm your email address",
-      heading: `Welcome, ${user.name}`,
+      heading: "Confirm your email address",
       paragraphs: ["Please confirm that this is your email address. The link works for 24 hours."],
       button: { label: "Confirm my email", path: `/verify-email/${token}` },
       footer: "If you didn't create an account, you can ignore this email.",

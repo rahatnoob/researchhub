@@ -40,7 +40,7 @@ export default async function GroupsPage() {
     .where(
       user.role === "admin"
         ? undefined // no filter: admins see everything
-        : or(eq(researchGroups.supervisorId, user.id), inArray(researchGroups.id, myGroupIds)),
+        : or(user.role === "supervisor" ? eq(researchGroups.supervisorId, user.id) : undefined, inArray(researchGroups.id, myGroupIds)),
     )
     .orderBy(researchGroups.name);
 

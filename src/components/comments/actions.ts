@@ -55,7 +55,7 @@ export async function addComment(_prev: FormState, formData: FormData): Promise<
     if (mentioned.length) {
       await tx.insert(commentMentions).values(mentioned.map((userId) => ({ commentId: created.id, userId })));
       await notify(
-        { userIds: mentioned, message: `${user.name} mentioned you on "${access.label}"`, link: access.link, actorId: user.id, kind: "mention" },
+        { userIds: mentioned, message: `${user.name} mentioned you on "${access.label}"`, link: access.link, actorId: user.id, groupId: access.groupId, kind: "mention" },
         tx,
       );
     }
@@ -66,6 +66,7 @@ export async function addComment(_prev: FormState, formData: FormData): Promise<
         message: `${user.name} commented on "${access.label}"`,
         link: access.link,
         actorId: user.id,
+        groupId: access.groupId,
       },
       tx,
     );

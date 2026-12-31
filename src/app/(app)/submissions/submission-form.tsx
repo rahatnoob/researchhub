@@ -23,6 +23,7 @@ type Props = {
     venueId: string | null;
     researchArea: string | null;
     coAuthorIds: string[];
+    status: string;
   };
 };
 
@@ -31,6 +32,8 @@ export function SubmissionForm({ groups, venues, areas, currentUserId, submissio
   useResultToast(state, { inlineErrors: true });
   const areaOptions = [...new Set([...areas, ...(submission?.researchArea ? [submission.researchArea] : [])])];
   const v = state?.values;
+  // The server refuses it too (updateSubmission)
+  const venueLocked = submission?.status === "revision";
   const [groupId, setGroupId] = useState(submission || groups.length === 1 ? groups[0]?.id ?? "" : "");
   const group = groups.find((g) => g.id === groupId);
 
@@ -76,7 +79,8 @@ export function SubmissionForm({ groups, venues, areas, currentUserId, submissio
           options={venues.map((x) => ({ value: x.id, label: x.name }))}
           defaultValue={v?.venueId ?? submission?.venueId ?? ""}
           errors={state?.errors?.venueId}
-          hint={submission ? "Changing the venue clears the supervisor's approval." : undefined}
+          disabled={venueLocked}
+          hint={venueLocked ? "The venue can't be changed during a revision." : submission ? "Changing the venue clears the supervisor's approval." : undefined}
         />
       </div>
       {areaOptions.length > 0 && (

@@ -462,6 +462,8 @@ export const SECURITY_EVENT_TYPES = [
   "user_disabled",
   "user_enabled",
   "password_reset",
+  "password_changed",
+  "password_change_failed",
   "settings_changed",
   // Email, two-step login, devices and bot checks
   "email_failed",

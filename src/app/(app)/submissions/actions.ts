@@ -174,6 +174,15 @@ export async function updateSubmission(_prev: FormState, formData: FormData): Pr
   }
 
   const values = readDetails(formData);
+  // The venue is reviewing this paper, so it can't be swapped during a revision.
+  // The form's field is switched off then, and browsers don't send such fields.
+  if (submission.status === "revision") {
+    const current = submission.venueId ?? "";
+    if (formData.has("venueId") && values.venueId !== current) {
+      return { errors: { venueId: ["The venue can't be changed while the paper is in revision"] }, values: { ...values, venueId: current } };
+    }
+    values.venueId = current;
+  }
   const coAuthorIds = [...new Set(formData.getAll("coAuthorIds").map(String))].filter(
     (id) => id !== submission.correspondingAuthorId,
   );
@@ -184,8 +193,9 @@ export async function updateSubmission(_prev: FormState, formData: FormData): Pr
   if (refErrors) return { errors: refErrors, values };
 
   const venueChanged = (d.venueId || null) !== submission.venueId;
-  await db.transaction(async (tx) => {
-    await tx
+  const saved = await db.transaction(async (tx) => {
+    // Only if the paper hasn't moved on since we checked its status above
+    const updated = await tx
       .update(submissions)
       .set({
         title: d.title,
@@ -196,7 +206,9 @@ export async function updateSubmission(_prev: FormState, formData: FormData): Pr
         // A different venue needs a fresh approval from the supervisor
         ...(venueChanged && { approvedById: null, approvedAt: null }),
       })
-      .where(eq(submissions.id, submission.id));
+      .where(and(eq(submissions.id, submission.id), eq(submissions.status, submission.status)))
+      .returning({ id: submissions.id });
+    if (!updated.length) return false;
     // The corresponding author stays #1; co-authors follow in the order chosen
     await tx.delete(submissionAuthors).where(eq(submissionAuthors.submissionId, submission.id));
     await tx.insert(submissionAuthors).values(
@@ -217,7 +229,9 @@ export async function updateSubmission(_prev: FormState, formData: FormData): Pr
       },
       tx,
     );
+    return true;
   });
+  if (!saved) return { message: "Someone changed this paper a moment ago. Refresh the page and try again." };
 
   refresh(submission.id);
   return { success: venueChanged && submission.approvedById ? "Saved. The venue changed, so approval was cleared." : "Saved" };
@@ -310,6 +324,7 @@ async function addVersionRow(
               message: `A new version of "${submission.title}" was uploaded after your approval. Please review it again.`,
               link: `/submissions/${submission.id}`,
               actorId: user.id,
+              groupId: submission.groupId,
             },
             tx,
           );
@@ -535,7 +550,7 @@ export async function runPipelineAction(_prev: FormState, formData: FormData): P
 
   const moved = await db.transaction(async (tx) => {
     // Only change it if nobody else changed it since we checked: same status,
-    // and (for "mark as submitted") still approved. Otherwise change nothing.
+    // and (for "mark as submitted" and "resubmit") still approved. Otherwise change nothing.
     const updated = await tx
       .update(submissions)
       .set({ status: to, ...changes })
@@ -543,7 +558,7 @@ export async function runPipelineAction(_prev: FormState, formData: FormData): P
         and(
           eq(submissions.id, submission.id),
           eq(submissions.status, submission.status),
-          action.data === "mark_submitted" ? isNotNull(submissions.approvedById) : undefined,
+          action.data === "mark_submitted" || action.data === "resubmit" ? isNotNull(submissions.approvedById) : undefined,
         ),
       )
       .returning({ id: submissions.id });
@@ -551,7 +566,7 @@ export async function runPipelineAction(_prev: FormState, formData: FormData): P
     if (extra) await extra(tx);
     if (message) {
       // Sent for internal review → the supervisor's review request; anything else is a status change
-      await notify({ userIds: message.userIds, message: message.text, link, actorId: user.id, kind: to === "internal_review" ? "review" : "status" }, tx);
+      await notify({ userIds: message.userIds, message: message.text, link, actorId: user.id, groupId: submission.groupId, kind: to === "internal_review" ? "review" : "status" }, tx);
     }
     await logActivity(
       {

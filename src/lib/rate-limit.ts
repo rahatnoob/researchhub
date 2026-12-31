@@ -35,6 +35,9 @@ export const LIMITS = {
   forgotPasswordEmail: { max: 3, windowMs: HOUR, env: "RATE_LIMIT_FORGOT_EMAIL", what: "password reset requests" },
   resetPassword: { max: 10, windowMs: HOUR, env: "RATE_LIMIT_RESET", what: "password reset attempts" },
   changeEmail: { max: 5, windowMs: HOUR, env: "RATE_LIMIT_CHANGE_EMAIL", what: "email change requests" },
+  // Actions that ask for the current password
+  changePassword: { max: 10, windowMs: HOUR, env: "RATE_LIMIT_CHANGE_PASSWORD", what: "password change attempts" },
+  twoStepStart: { max: 10, windowMs: HOUR, env: "RATE_LIMIT_TWO_STEP_START", what: "two-step setup starts" },
   testEmail: { max: 5, windowMs: HOUR, env: "RATE_LIMIT_TEST_EMAIL", what: "test emails" },
   // Two-step codes: per user (any login attempt), and per pending login.
   // The pending limit counts WRONG codes only: the 5th wrong one ends that login.

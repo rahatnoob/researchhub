@@ -7,7 +7,7 @@
 
 import "server-only";
 import { and, asc, eq, exists, or } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type DbOrTx } from "@/db";
 import { groupMembers, researchGroups, tasks, users } from "@/db/schema";
 import type { CurrentUser } from "./auth";
 import { getProjectAccess } from "./projects";
@@ -80,11 +80,12 @@ export async function getCommentTargetAccess(
   };
 }
 
-// Everyone who can VIEW things in a group (and so may be @mentioned
-// on its tasks and papers): admins, the group's supervisor and its members.
+// Everyone who can VIEW things in a group (and so may be @mentioned or
+// notified about its tasks and papers): admins, the group's supervisor (who
+// must still have the supervisor role) and its members.
 // Disabled accounts are left out. Matches canViewProject / canViewSubmission.
-export async function groupViewers(groupId: string) {
-  return db
+export async function groupViewers(groupId: string, tx: DbOrTx = db) {
+  return tx
     .select({ id: users.id, name: users.name })
     .from(users)
     .where(
@@ -92,7 +93,10 @@ export async function groupViewers(groupId: string) {
         eq(users.disabled, false),
         or(
           eq(users.role, "admin"),
-          exists(db.select({ x: researchGroups.id }).from(researchGroups).where(and(eq(researchGroups.id, groupId), eq(researchGroups.supervisorId, users.id)))),
+          and(
+            eq(users.role, "supervisor"),
+            exists(db.select({ x: researchGroups.id }).from(researchGroups).where(and(eq(researchGroups.id, groupId), eq(researchGroups.supervisorId, users.id)))),
+          ),
           exists(db.select({ x: groupMembers.userId }).from(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, users.id)))),
         ),
       ),

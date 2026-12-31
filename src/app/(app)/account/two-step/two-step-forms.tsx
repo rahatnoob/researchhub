@@ -3,10 +3,47 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Button, Field, FormMessage } from "@/components/ui";
-import { confirmTwoStep, disableTwoStep } from "./actions";
+import { confirmTwoStep, disableTwoStep, startTwoStepSetup } from "./actions";
+
+// Step 1: type the password, then scan the QR code. The key is kept only in
+// this open page: after a reload, setup starts again with the password.
+export function StartTwoStepForm() {
+  const [state, formAction, pending] = useActionState(startTwoStepSetup, undefined);
+  if (state?.setup) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h2 className="font-semibold text-slate-900">1. Scan this QR code with your app</h2>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL, not a file Next.js could optimise */}
+          <img src={state.setup.qr} alt="QR code for your authenticator app" width={200} height={200} className="mt-3 rounded-md bg-white ring-1 ring-slate-200" />
+          <p className="mt-3 text-sm text-slate-600">Can&apos;t scan? Type this key into the app instead:</p>
+          <p data-testid="totp-key" className="mt-1 font-mono text-sm break-all text-slate-900">
+            {state.setup.key}
+          </p>
+        </div>
+        <div>
+          <h2 className="mb-3 font-semibold text-slate-900">2. Enter the code the app shows</h2>
+          <ConfirmTwoStepForm />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <form action={formAction} className="space-y-4">
+      <p className="text-sm text-slate-700">
+        You&apos;ll need an authenticator app, such as Google Authenticator, Microsoft Authenticator, 2FAS or Aegis.
+      </p>
+      <FormMessage error={state?.message} />
+      <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" required errors={state?.errors?.currentPassword} />
+      <Button type="submit" disabled={pending}>
+        {pending ? "Starting..." : "Set up two-step login"}
+      </Button>
+    </form>
+  );
+}
 
 // Step 2: type a code from the app. On success, step 3 shows the recovery codes once.
-export function ConfirmTwoStepForm() {
+function ConfirmTwoStepForm() {
   const [state, formAction, pending] = useActionState(confirmTwoStep, undefined);
   if (state?.codes) return <RecoveryCodes codes={state.codes} />;
   return (

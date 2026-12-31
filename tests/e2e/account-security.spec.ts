@@ -78,6 +78,7 @@ async function otherDevice(browser: Browser, errors: string[], userAgent?: strin
 // Set up two-step login on /account/two-step; returns the key and the recovery codes
 async function setUpTwoStep(page: Page, email: string) {
   await page.goto("/account/two-step");
+  await page.getByLabel("Current password").fill(PASSWORD);
   await page.getByRole("button", { name: "Set up two-step login" }).click();
   const key = (await page.getByTestId("totp-key").innerText()).replace(/\s/g, "");
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
@@ -319,6 +320,90 @@ test.describe("change email", () => {
     await page.getByRole("button", { name: "Use this email" }).click();
     await expect(page.getByText("Another account started using that email address")).toBeVisible();
     expect((await dbQuery("select email from users where id = ?", [userId("mim")]))[0].email).toBe("mim@lab.test");
+  });
+});
+
+// ---------------------------------------------------------------
+// Someone who got into an account can ask for a change of email and keep the
+// link. When the password changes, that link must stop working, or they could
+// still take the account over afterwards (security-review.md, issue 12).
+test.describe("a password change cancels pending email links", () => {
+  const NEW_PASSWORD = "BrandNewSecret42";
+
+  // Mim's account asks for a new address. The "attacker" (a logged-out browser)
+  // already has the link's page open, and also holds an unused reset link.
+  async function pendingLinks(page: Page, browser: Browser, errors: string[]) {
+    const newEmail = `${unique("attacker")}@example.org`;
+    await login(page, "mim@lab.test");
+    await page.goto("/account");
+    await page.getByLabel("New email").fill(newEmail);
+    await page.locator("#email-current-password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Send confirmation link" }).click();
+    await expect(page.getByText(`We've sent a link to ${newEmail}`).first()).toBeVisible();
+    const link = linkIn((await lastEmail(newEmail, /Confirm your new email/)).text, "/verify-email/");
+
+    const attacker = await otherDevice(browser, errors);
+    await attacker.page.goto("/forgot-password");
+    await attacker.page.getByLabel("Email").fill("mim@lab.test");
+    await attacker.page.getByRole("button", { name: "Send reset link" }).click();
+    const resetLink = linkIn((await lastEmail("mim@lab.test", /Reset your password/)).text, "/reset-password/");
+
+    await attacker.page.goto(link);
+    await expect(attacker.page.getByRole("button", { name: "Use this email" })).toBeVisible();
+    return { attacker, link, resetLink };
+  }
+
+  // Use the old links after the password change: nothing may happen
+  async function expectLinksCancelled({ attacker, link, resetLink }: Awaited<ReturnType<typeof pendingLinks>>) {
+    // The button on the page that was already open: this proves the SERVER
+    // refuses, not just that the page stops showing a button
+    const answered = attacker.page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/verify-email/"));
+    await attacker.page.getByRole("button", { name: "Use this email" }).click();
+    await answered;
+    const [mim] = await dbQuery("select email from users where id = ?", [userId("mim")]);
+    expect(mim.email, "the old link must not change the email").toBe("mim@lab.test");
+    await expect(attacker.page.getByText("This link has expired or was already used.")).toBeVisible();
+
+    // Opening the links again
+    await attacker.page.goto(link);
+    await expect(attacker.page.getByText("This link was already used")).toBeVisible();
+    await expect(attacker.page.getByRole("button", { name: "Use this email" })).toHaveCount(0);
+    await attacker.page.goto(resetLink);
+    await expect(attacker.page.getByText("This reset link was already used")).toBeVisible();
+    await attacker.context.close();
+  }
+
+  test("resetting a forgotten password", async ({ page, browser, browserErrors }) => {
+    const pending = await pendingLinks(page, browser, browserErrors);
+    await page.context().clearCookies(); // someone who forgot their password isn't logged in
+    await page.goto(pending.resetLink);
+    await page.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+    await page.getByLabel("Confirm new password").fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Set new password" }).click();
+    await expect(page).toHaveURL(/\/login\?reset=1$/);
+    await expectLinksCancelled(pending);
+  });
+
+  test("changing the password on the account page", async ({ page, browser, browserErrors }) => {
+    const pending = await pendingLinks(page, browser, browserErrors);
+    await page.getByLabel("Current password", { exact: true }).first().fill(PASSWORD);
+    await page.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+    await page.getByLabel("Confirm new password").fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByText("Password changed.").first()).toBeVisible();
+    await expectLinksCancelled(pending);
+  });
+
+  test("an admin resetting the password", async ({ page, browser, browserErrors }) => {
+    const pending = await pendingLinks(page, browser, browserErrors);
+    const admin = await otherDevice(browser, browserErrors);
+    await login(admin.page, "admin@lab.test");
+    await admin.page.goto("/admin/users");
+    admin.page.on("dialog", (d) => d.accept());
+    await admin.page.getByRole("row", { name: "Mim Akter" }).getByRole("button", { name: "Reset password" }).click();
+    await expect(admin.page.getByTestId("temp-password")).toBeVisible();
+    await admin.context.close();
+    await expectLinksCancelled(pending);
   });
 });
 

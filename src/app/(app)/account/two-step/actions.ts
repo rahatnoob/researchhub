@@ -1,14 +1,15 @@
 // =============================================================
 // TWO-STEP SETUP actions (/account/two-step). Always the logged-in
 // user's OWN account; ids never come from the form.
-//   startTwoStepSetup – make a new secret (stored encrypted, not active yet)
+//   startTwoStepSetup – needs the password; makes a new secret (stored
+//                       encrypted, not active yet) and shows it ONCE
 //   confirmTwoStep    – check a code, switch it on, return 10 recovery codes ONCE
 //   disableTwoStep    – needs the password AND a code; admins can't while required
 // =============================================================
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import QRCode from "qrcode";
 import { z } from "zod";
 import { db } from "@/db";
 import { recoveryCodes, users } from "@/db/schema";
@@ -19,6 +20,7 @@ import type { FormState } from "@/lib/form-state";
 import { checkPassword } from "@/lib/passwords";
 import { rateLimit } from "@/lib/rate-limit";
 import { logSecurityEvent } from "@/lib/security-log";
+import { getSettings } from "@/lib/settings";
 import {
   checkTotp,
   decryptTotpSecret,
@@ -26,20 +28,41 @@ import {
   generateRecoveryCodes,
   hashRecoveryCode,
   newTotpSecret,
+  totpUri,
 } from "@/lib/totp";
 
 const OPTIONS = { allowTwoStepSetup: true } as const;
 
-export async function startTwoStepSetup(): Promise<FormState> {
+// What the page needs to show for step 1: the QR picture and the key
+export type SetupState = (FormState & { setup?: { qr: string; key: string } }) | undefined;
+
+// The key goes only to the browser that just typed the password. The page never
+// shows a stored key, so someone using a stolen session (or an unlocked
+// computer) can't switch two-step login on with their own phone.
+export async function startTwoStepSetup(_prev: SetupState, formData: FormData): Promise<SetupState> {
   const user = await requireUser(OPTIONS);
   if (!totpAvailable()) return { message: "Two-step login isn't available on this site yet." };
   if (user.totpEnabled) return { message: "Two-step login is already on." };
-  await db
+  const password = z.string().min(1).max(200).safeParse(formData.get("currentPassword"));
+  if (!password.success) return { errors: { currentPassword: ["Enter your current password"] } };
+  const limit = await rateLimit("twoStepStart", user.id, user.id);
+  if (!limit.ok) return { message: limit.message };
+  const [row] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, user.id));
+  if (!row || !(await checkPassword(password.data, row.passwordHash))) {
+    return { errors: { currentPassword: ["That isn't your current password"] } };
+  }
+
+  const secret = newTotpSecret();
+  const saved = await db
     .update(users)
-    .set({ totpSecret: encryptTotpSecret(newTotpSecret()) })
-    .where(and(eq(users.id, user.id), isNull(users.totpEnabledAt)));
-  revalidatePath("/account/two-step");
-  return { success: "Scan the QR code with your app." };
+    .set({ totpSecret: encryptTotpSecret(secret) })
+    .where(and(eq(users.id, user.id), isNull(users.totpEnabledAt)))
+    .returning({ id: users.id });
+  if (!saved.length) return { message: "Two-step login is already on." };
+  const { labName } = await getSettings();
+  // The QR code is made on the server as a PNG "data:" image (the CSP allows data: images)
+  const qr = await QRCode.toDataURL(totpUri(secret, user.email, labName), { margin: 1, width: 200 });
+  return { setup: { qr, key: secret.match(/.{1,4}/g)?.join(" ") ?? secret } };
 }
 
 export type ConfirmState = (FormState & { codes?: string[] }) | undefined;

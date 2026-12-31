@@ -24,6 +24,8 @@ const TYPE_LABEL: Record<(typeof SECURITY_EVENT_TYPES)[number], string> = {
   user_disabled: "Disabled",
   user_enabled: "Enabled",
   password_reset: "Password reset",
+  password_changed: "Password changed",
+  password_change_failed: "Wrong password (change)",
   settings_changed: "Settings",
   email_failed: "Email failed",
   email_verified: "Email verified",
@@ -42,6 +44,7 @@ const TYPE_LABEL: Record<(typeof SECURITY_EVENT_TYPES)[number], string> = {
 };
 
 const TYPE_STYLE: Partial<Record<(typeof SECURITY_EVENT_TYPES)[number], string>> = {
+  password_change_failed: "bg-amber-50 text-amber-800 ring-amber-200",
   login_failed: "bg-amber-50 text-amber-800 ring-amber-200",
   login_locked: "bg-rose-50 text-rose-700 ring-rose-200",
   permission_denied: "bg-rose-50 text-rose-700 ring-rose-200",

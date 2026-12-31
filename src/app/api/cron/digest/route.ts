@@ -31,7 +31,7 @@ export async function GET(req: Request) {
 
   const now = new Date();
   const candidates = await db
-    .select({ id: users.id, email: users.email, name: users.name, frequency: users.digestFrequency, last: users.lastDigestSentAt })
+    .select({ id: users.id, email: users.email, name: users.name, role: users.role, frequency: users.digestFrequency, last: users.lastDigestSentAt })
     .from(users)
     .where(and(eq(users.disabled, false), ne(users.digestFrequency, "off")));
 

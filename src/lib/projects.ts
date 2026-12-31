@@ -13,21 +13,17 @@ import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { groupMembers, projectMembers, projects, researchGroups, tasks } from "@/db/schema";
 import type { CurrentUser } from "./auth";
+import { canManageGroup } from "./groups";
 
 type ProjectLike = { id: string; groupId: string };
 
-// The group's supervisor id, needed by both checks below
-async function groupSupervisorId(groupId: string) {
-  const [g] = await db
-    .select({ supervisorId: researchGroups.supervisorId })
-    .from(researchGroups)
-    .where(eq(researchGroups.id, groupId));
-  return g?.supervisorId;
-}
-
 export async function canManageProject(user: CurrentUser, project: ProjectLike) {
   if (user.role === "admin") return true;
-  return (await groupSupervisorId(project.groupId)) === user.id;
+  const [group] = await db
+    .select({ supervisorId: researchGroups.supervisorId })
+    .from(researchGroups)
+    .where(eq(researchGroups.id, project.groupId));
+  return !!group && canManageGroup(user, group);
 }
 
 export async function canViewProject(user: CurrentUser, project: ProjectLike) {
@@ -59,7 +55,7 @@ export async function getProjectAccess(user: CurrentUser, projectId: string) {
     .where(eq(projects.id, projectId));
   if (!row) return undefined;
   const { project } = row;
-  const canManage = user.role === "admin" || row.supervisorId === user.id;
+  const canManage = canManageGroup(user, row);
   const [[groupMember], [projectMember]] = await Promise.all([
     canManage
       ? Promise.resolve([{ userId: user.id }])
@@ -82,12 +78,13 @@ export async function viewableGroupIds(user: CurrentUser): Promise<string[] | nu
   const rows = await db
     .select({ id: researchGroups.id })
     .from(researchGroups)
-    .where(or(eq(researchGroups.supervisorId, user.id), inArray(researchGroups.id, memberOf)));
+    .where(or(user.role === "supervisor" ? eq(researchGroups.supervisorId, user.id) : undefined, inArray(researchGroups.id, memberOf)));
   return rows.map((r) => r.id);
 }
 
 // Groups this user manages (admin → all groups), for "New project"
 export async function managedGroups(user: CurrentUser) {
+  if (user.role !== "admin" && user.role !== "supervisor") return []; // researchers manage no groups
   return db
     .select({ id: researchGroups.id, name: researchGroups.name, supervisorId: researchGroups.supervisorId })
     .from(researchGroups)
