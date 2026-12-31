@@ -17,6 +17,7 @@ import { getClientIp } from "./request-info";
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 
 export async function logSecurityEvent(event: {
+  tenantId?: string | null;
   type: SecurityEventType;
   userId?: string | null;
   email?: string | null;
@@ -24,6 +25,7 @@ export async function logSecurityEvent(event: {
 }) {
   try {
     await db.insert(securityEvents).values({
+      tenantId: event.tenantId ?? null,
       type: event.type,
       userId: event.userId ?? null,
       email: event.email ?? null,
@@ -38,7 +40,11 @@ export async function logSecurityEvent(event: {
 
 // For server actions: record a refused permission check, then send the
 // user to the "No access" page. Use instead of a bare redirect("/forbidden").
-export async function denyAccess(user: { id: string; email?: string } | null, detail: string): Promise<never> {
-  await logSecurityEvent({ type: "permission_denied", userId: user?.id, email: user?.email, detail });
+export async function denyAccess(
+  user: { id: string; email?: string } | null,
+  detail: string,
+  tenantId?: string | null,
+): Promise<never> {
+  await logSecurityEvent({ tenantId, type: "permission_denied", userId: user?.id, email: user?.email, detail });
   redirect("/forbidden");
 }

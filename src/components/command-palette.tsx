@@ -13,7 +13,7 @@ import { cn } from "./ui";
 
 type Result = { type: string; title: string; sub: string; href: string };
 
-export default function CommandPalette({ onClose }: { onClose: () => void }) {
+export default function CommandPalette({ tenantSlug, onClose }: { tenantSlug: string; onClose: () => void }) {
   const router = useRouter();
   const ref = useRef<HTMLDialogElement>(null);
   const listId = useId();
@@ -34,7 +34,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     const timer = setTimeout(async () => {
       setStatus("loading");
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
+        const res = await fetch(`/api/t/${encodeURIComponent(tenantSlug)}/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
         if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as { results: Result[] };
         setResults(data.results);
@@ -48,7 +48,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q]);
+  }, [q, tenantSlug]);
 
   const shown = q.trim().length < 2 ? [] : results;
 

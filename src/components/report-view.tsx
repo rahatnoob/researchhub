@@ -5,25 +5,27 @@
 // =============================================================
 
 import Link from "next/link";
-import type { buildReport } from "@/lib/reports";
+import type { buildTenantReport } from "@/lib/reports";
 import { DECISION_LABEL, SUBMISSION_STATUS_LABEL } from "@/lib/pipeline";
 import { SUBMISSION_STATUSES } from "@/db/schema";
 import { BarChart } from "./charts";
 import { PrintButton } from "./print-button";
 import { Button, Card, EmptyState, ProgressBar, formatDate } from "./ui";
 
-type Report = Awaited<ReturnType<typeof buildReport>>;
+type Report = Awaited<ReturnType<typeof buildTenantReport>>;
 
 export function ReportView({
   report,
   range,
+  basePath,
   csvBase,
   formPath,
   showGroup,
 }: {
   report: Report;
   range: { fromText: string; toText: string };
-  csvBase: string; // e.g. /api/reports/<groupId>
+  basePath: string; // e.g. /t/default
+  csvBase: string; // e.g. /api/t/default/reports/<groupId>
   formPath: string;
   showGroup?: boolean;
 }) {
@@ -92,7 +94,7 @@ export function ReportView({
               {report.perProject.map((p) => (
                 <li key={p.id}>
                   <div className="mb-1 flex justify-between gap-2 text-sm">
-                    <Link href={`/projects/${p.id}`} className="truncate font-medium text-slate-800 hover:text-indigo-700">
+                    <Link href={`${basePath}/projects/${p.id}`} className="truncate font-medium text-slate-800 hover:text-indigo-700">
                       {p.title}
                     </Link>
                     <span className="shrink-0 text-xs text-slate-500">
@@ -129,7 +131,7 @@ export function ReportView({
               {report.overdue.map((t) => (
                 <li key={t.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
                   <span className="min-w-0">
-                    <Link href={`/tasks/${t.id}`} className="font-medium text-slate-800 hover:text-indigo-700">
+                    <Link href={`${basePath}/tasks/${t.id}`} className="font-medium text-slate-800 hover:text-indigo-700">
                       {t.title}
                     </Link>
                     <span className="block text-xs text-slate-500">

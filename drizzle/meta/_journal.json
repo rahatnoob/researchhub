@@ -64,6 +64,244 @@
       "when": 1797855617228,
       "tag": "0008_hot_sprite",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798237387240,
+      "tag": "0009_groovy_blindfold",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798241218409,
+      "tag": "0010_keen_makkari",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798248865424,
+      "tag": "0011_condemned_skaar",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798286859902,
+      "tag": "0012_cool_ronan",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798288959019,
+      "tag": "0013_old_ink",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798289244994,
+      "tag": "0014_loving_selene",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1798291722331,
+      "tag": "0015_shocking_thundra",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798292513279,
+      "tag": "0016_thick_vulcan",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798317034033,
+      "tag": "0017_workspace_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798323236245,
+      "tag": "0018_discord_rbac",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798332885970,
+      "tag": "0019_review_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798333116166,
+      "tag": "0020_review_search_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798356913345,
+      "tag": "0021_zotero_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1798373102380,
+      "tag": "0022_review_enabled_features",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1798393006734,
+      "tag": "0023_personal_drive_dav",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798393502093,
+      "tag": "0024_research_drive_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798393924624,
+      "tag": "0025_zotero_drive_uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798394155746,
+      "tag": "0026_group_pdf_publication",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1798394250826,
+      "tag": "0027_personal_library_pdfs",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1798394471720,
+      "tag": "0028_group_pdf_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798394592407,
+      "tag": "0029_zotero_blob_migration",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798394693438,
+      "tag": "0030_optional_group_drive_moves",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798394826676,
+      "tag": "0031_research_file_migration",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798469742904,
+      "tag": "0032_review_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798474392605,
+      "tag": "0033_review_objectives",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798488124855,
+      "tag": "0034_research_reader",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798488774813,
+      "tag": "0035_private_reader_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798517619991,
+      "tag": "0036_zotero_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798519634983,
+      "tag": "0037_exploration_protocol",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1798523081047,
+      "tag": "0038_formal_retrieval_screening",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1798525434488,
+      "tag": "0039_extraction_quality_findings",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1798537561159,
+      "tag": "0040_reporting_packages_handoff",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798584408161,
+      "tag": "0041_slr_stabilization",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1798592030530,
+      "tag": "0042_slr_pipeline_progress",
+      "breakpoints": true
     }
   ]
 }

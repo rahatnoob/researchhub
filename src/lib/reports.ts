@@ -30,14 +30,23 @@ export function reportRange(params: { from?: string | string[]; to?: string | st
 const inGroups = (column: Parameters<typeof eq>[0], groupIds: string[] | null): SQL | undefined =>
   groupIds === null ? undefined : inArray(column, groupIds.length ? groupIds : ["-"]);
 
-export async function buildReport(groupIds: string[] | null, range: { from: Date; end: Date }) {
+// =============================================================
+// MULTI-TENANT REPORTS
+// Always scoped by tenantId, even when groupIds === null.
+// =============================================================
+
+export async function buildTenantReport(
+  tenantId: string,
+  groupIds: string[] | null,
+  range: { from: Date; end: Date },
+) {
   const today = startOfToday();
   const [projectRows, taskRows, members, submissionRows, decisions] = await Promise.all([
     db
       .select({ id: projects.id, title: projects.title, status: projects.status, groupName: researchGroups.name })
       .from(projects)
       .innerJoin(researchGroups, eq(projects.groupId, researchGroups.id))
-      .where(inGroups(projects.groupId, groupIds))
+      .where(and(eq(projects.tenantId, tenantId), eq(researchGroups.tenantId, tenantId), inGroups(projects.groupId, groupIds)))
       .orderBy(asc(researchGroups.name), asc(projects.title)),
     db
       .select({
@@ -53,25 +62,44 @@ export async function buildReport(groupIds: string[] | null, range: { from: Date
       .from(tasks)
       .innerJoin(projects, eq(tasks.projectId, projects.id))
       .leftJoin(users, eq(tasks.assigneeId, users.id))
-      .where(inGroups(projects.groupId, groupIds)),
+      .where(and(eq(projects.tenantId, tenantId), inGroups(projects.groupId, groupIds))),
     db
       .select({ id: users.id, name: users.name })
       .from(groupMembers)
+      .innerJoin(researchGroups, eq(groupMembers.groupId, researchGroups.id))
       .innerJoin(users, eq(groupMembers.userId, users.id))
-      .where(inGroups(groupMembers.groupId, groupIds))
+      .where(and(eq(researchGroups.tenantId, tenantId), inGroups(groupMembers.groupId, groupIds)))
       .orderBy(asc(users.name)),
-    db.select({ id: submissions.id, title: submissions.title, status: submissions.status }).from(submissions).where(inGroups(submissions.groupId, groupIds)),
     db
-      .select({ title: submissions.title, decision: reviewDecisions.decision, round: reviewDecisions.round, receivedAt: reviewDecisions.receivedAt, venue: venues.name })
+      .select({ id: submissions.id, title: submissions.title, status: submissions.status })
+      .from(submissions)
+      .where(and(eq(submissions.tenantId, tenantId), inGroups(submissions.groupId, groupIds))),
+    db
+      .select({
+        title: submissions.title,
+        decision: reviewDecisions.decision,
+        round: reviewDecisions.round,
+        receivedAt: reviewDecisions.receivedAt,
+        venue: venues.name,
+      })
       .from(reviewDecisions)
       .innerJoin(submissions, eq(reviewDecisions.submissionId, submissions.id))
       .leftJoin(venues, eq(submissions.venueId, venues.id))
-      .where(and(inGroups(submissions.groupId, groupIds), gte(reviewDecisions.receivedAt, range.from), lt(reviewDecisions.receivedAt, range.end)))
+      .where(
+        and(
+          eq(submissions.tenantId, tenantId),
+          inGroups(submissions.groupId, groupIds),
+          gte(reviewDecisions.receivedAt, range.from),
+          lt(reviewDecisions.receivedAt, range.end),
+        ),
+      )
       .orderBy(desc(reviewDecisions.receivedAt))
       .limit(20),
   ]);
 
-  const completedInRange = taskRows.filter((t) => t.status === "done" && t.completedAt && t.completedAt >= range.from && t.completedAt < range.end);
+  const completedInRange = taskRows.filter(
+    (t) => t.status === "done" && t.completedAt && t.completedAt >= range.from && t.completedAt < range.end,
+  );
   const overdue = taskRows
     .filter((t) => t.status !== "done" && t.dueDate && t.dueDate < today)
     .sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime());
@@ -102,9 +130,7 @@ export async function buildReport(groupIds: string[] | null, range: { from: Date
   };
 }
 
-// ---------- CSV rows ----------
-
-export async function taskRowsForCsv(groupIds: string[] | null) {
+export async function tenantTaskRowsForCsv(tenantId: string, groupIds: string[] | null) {
   return db
     .select({
       group: researchGroups.name,
@@ -121,11 +147,11 @@ export async function taskRowsForCsv(groupIds: string[] | null) {
     .innerJoin(projects, eq(tasks.projectId, projects.id))
     .innerJoin(researchGroups, eq(projects.groupId, researchGroups.id))
     .leftJoin(users, eq(tasks.assigneeId, users.id))
-    .where(inGroups(projects.groupId, groupIds))
+    .where(and(eq(projects.tenantId, tenantId), eq(researchGroups.tenantId, tenantId), inGroups(projects.groupId, groupIds)))
     .orderBy(asc(researchGroups.name), asc(projects.title), asc(tasks.status), asc(tasks.position));
 }
 
-export async function submissionRowsForCsv(groupIds: string[] | null) {
+export async function tenantSubmissionRowsForCsv(tenantId: string, groupIds: string[] | null) {
   return db
     .select({
       group: researchGroups.name,
@@ -139,11 +165,11 @@ export async function submissionRowsForCsv(groupIds: string[] | null) {
     .from(submissions)
     .innerJoin(researchGroups, eq(submissions.groupId, researchGroups.id))
     .leftJoin(venues, eq(submissions.venueId, venues.id))
-    .where(inGroups(submissions.groupId, groupIds))
+    .where(and(eq(submissions.tenantId, tenantId), eq(researchGroups.tenantId, tenantId), inGroups(submissions.groupId, groupIds)))
     .orderBy(asc(researchGroups.name), asc(submissions.title));
 }
 
-export async function memberRowsForCsv(groupIds: string[] | null) {
+export async function tenantMemberRowsForCsv(tenantId: string, groupIds: string[] | null) {
   return db
     .select({
       group: researchGroups.name,
@@ -156,6 +182,13 @@ export async function memberRowsForCsv(groupIds: string[] | null) {
     .from(groupMembers)
     .innerJoin(users, eq(groupMembers.userId, users.id))
     .innerJoin(researchGroups, eq(groupMembers.groupId, researchGroups.id))
-    .where(and(inGroups(groupMembers.groupId, groupIds), isNotNull(users.id), ne(users.id, "")))
+    .where(
+      and(
+        eq(researchGroups.tenantId, tenantId),
+        inGroups(groupMembers.groupId, groupIds),
+        isNotNull(users.id),
+        ne(users.id, ""),
+      ),
+    )
     .orderBy(asc(researchGroups.name), asc(users.name));
 }

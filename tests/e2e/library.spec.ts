@@ -8,12 +8,12 @@ const NETSEC = "Network Security Lab"; // kamal; arif, tanvir
 const PAPER = "FedIoT-IDS: Federated Intrusion Detection for Smart Homes"; // arif's paper
 const MOCK_DOI = "10.1109/ACCESS.2020.2977007"; // known to CROSSREF_MODE=mock
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 async function openLibrary(page: Page, group = NETSEC) {
-  await page.goto(`/groups/${await getGroupId(group)}/library`);
+  await page.goto(`/t/default/groups/${await getGroupId(group)}/library`);
   await expect(page.getByRole("heading", { name: `Library: ${group}` })).toBeVisible();
 }
 
@@ -156,7 +156,7 @@ test.describe("BibTeX import and export", () => {
     const tricky = "Results: 50% of {nodes} & $cost_1 ~ #2";
     await dbQuery("update library_references set title = ? where citation_key = 'neto2023ciciot'", [tricky]);
     await login(page, "admin@lab.test");
-    const exported = await (await page.request.get(`/api/library/export?group=${await getGroupId(NETSEC)}`)).text();
+    const exported = await (await page.request.get(`/api/t/default/library/export?group=${await getGroupId(NETSEC)}`)).text();
     expect(exported).toContain("@inproceedings{mcmahan2017communication,");
     expect(exported).toContain("title = {Results: 50\\% of \\{nodes\\} \\& \\$cost\\_1 \\textasciitilde{} \\#2}");
 
@@ -188,10 +188,10 @@ test.describe("library permissions", () => {
   test("outsiders get nothing; only the adder or a manager edits and deletes", async ({ page }) => {
     const netsec = await getGroupId(NETSEC);
     await login(page, "sadia@lab.test"); // Applied AI Lab only
-    await page.goto(`/groups/${netsec}/library`);
+    await page.goto(`/t/default/groups/${netsec}/library`);
     await expect(page).toHaveURL(/\/forbidden$/);
-    expect((await page.request.get(`/api/library/export?group=${netsec}`)).status()).toBe(403);
-    await page.goto("/library");
+    expect((await page.request.get(`/api/t/default/library/export?group=${netsec}`)).status()).toBe(403);
+    await page.goto("/t/default/library");
     await expect(refs(page).getByRole("listitem", { name: /BanglaBERT/ })).toBeVisible();
     await expect(page.getByText("mcmahan2017communication")).toHaveCount(0);
 
@@ -220,7 +220,7 @@ test.describe("library permissions", () => {
 
   test("the /library page filters by group and searches", async ({ page }) => {
     await login(page, "tanvir@lab.test"); // in both labs
-    await page.goto("/library");
+    await page.goto("/t/default/library");
     await expect(refs(page).getByRole("listitem")).toHaveCount(3);
     await page.getByRole("navigation", { name: "Filter by group" }).getByRole("link", { name: "Applied AI Lab" }).click();
     await expect(refs(page).getByRole("listitem")).toHaveCount(1);
@@ -237,7 +237,7 @@ test.describe("references on papers", () => {
   test("an author attaches a reference; outsiders can't see or export them", async ({ page }) => {
     const paperId = await getId("submissions", "title", PAPER);
     await login(page, "arif@lab.test");
-    await page.goto(`/submissions/${paperId}`);
+    await page.goto(`/t/default/submissions/${paperId}`);
     const card = page.getByRole("list", { name: "Attached references" });
     await expect(card.getByRole("listitem")).toHaveCount(1);
     // A reference from ANOTHER group's library is refused
@@ -253,26 +253,26 @@ test.describe("references on papers", () => {
     await expect(page.getByRole("status")).toContainText('Attached "neto2023ciciot"');
     await expect(card.getByRole("listitem")).toHaveCount(2);
 
-    const bib = await (await page.request.get(`/api/library/export?submission=${paperId}`)).text();
+    const bib = await (await page.request.get(`/api/t/default/library/export?submission=${paperId}`)).text();
     expect(bib).toContain("@inproceedings{mcmahan2017communication,");
     expect(bib).toContain("@article{neto2023ciciot,");
 
 
     // Mim (Applied AI Lab) can't see the paper or its references
     await switchUser(page, "mim@lab.test");
-    expect((await page.request.get(`/api/library/export?submission=${paperId}`)).status()).toBe(403);
-    await page.goto(`/submissions/${paperId}`);
+    expect((await page.request.get(`/api/t/default/library/export?submission=${paperId}`)).status()).toBe(403);
+    await page.goto(`/t/default/submissions/${paperId}`);
     await expect(page).toHaveURL(/\/forbidden$/);
   });
 
   test("a project shows its references and exports them", async ({ page }) => {
     await login(page, "tanvir@lab.test");
     const projectId = await getId("projects", "title", "IoT Intrusion Detection with Federated Learning");
-    await page.goto(`/projects/${projectId}`);
+    await page.goto(`/t/default/projects/${projectId}`);
     await expect(page.getByRole("list", { name: "Attached references" }).getByRole("listitem", { name: /Communication-Efficient/ })).toBeVisible();
-    const bib = await (await page.request.get(`/api/library/export?project=${projectId}`)).text();
+    const bib = await (await page.request.get(`/api/t/default/library/export?project=${projectId}`)).text();
     expect(bib).toContain("mcmahan2017communication");
     await switchUser(page, "sadia@lab.test");
-    expect((await page.request.get(`/api/library/export?project=${projectId}`)).status()).toBe(403);
+    expect((await page.request.get(`/api/t/default/library/export?project=${projectId}`)).status()).toBe(403);
   });
 });

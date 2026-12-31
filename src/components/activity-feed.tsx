@@ -7,18 +7,33 @@
 // that project or group.
 // =============================================================
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLogs, users } from "@/db/schema";
 import { fullDateTime, relativeTime } from "@/lib/dates";
 import { Card, EmptyState } from "./ui";
 
-export async function ActivityFeed({ groupId, projectId, title = "Recent activity" }: { groupId?: string; projectId?: string; title?: string }) {
+export async function ActivityFeed({
+  tenantId,
+  groupId,
+  projectId,
+  title = "Recent activity",
+}: {
+  tenantId: string;
+  groupId?: string;
+  projectId?: string;
+  title?: string;
+}) {
   const rows = await db
     .select({ id: activityLogs.id, action: activityLogs.action, createdAt: activityLogs.createdAt, actor: users.name })
     .from(activityLogs)
     .innerJoin(users, eq(activityLogs.actorId, users.id))
-    .where(projectId ? eq(activityLogs.projectId, projectId) : groupId ? eq(activityLogs.groupId, groupId) : undefined)
+    .where(
+      and(
+        eq(activityLogs.tenantId, tenantId),
+        projectId ? eq(activityLogs.projectId, projectId) : groupId ? eq(activityLogs.groupId, groupId) : undefined,
+      ),
+    )
     .orderBy(desc(activityLogs.createdAt))
     .limit(15);
 

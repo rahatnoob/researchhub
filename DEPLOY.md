@@ -350,3 +350,83 @@ Pushing to `main` deploys to the live site, so prepare first:
 - [ ] A project's **Timeline** tab shows the bars; **Reports** on a group page downloads a CSV that opens in Excel.
 - [ ] Upload a small PDF to a task's **Attachments** and download it again (this checks the Blob store).
 - [ ] **Library → a group → Add by DOI** with `10.1109/ACCESS.2020.2977007` (or any real DOI) fills in the paper.
+
+## Hosted personal Zotero WebDAV pilot
+
+Run this pilot against a test workspace and a disposable Zotero library. Apply the
+additive migration before setting `ZOTERO_WEBDAV_ORIGIN`. Existing local connector
+settings remain valid during the pilot.
+
+1. Enable Drive API in a staging Google Cloud project. Create a web OAuth client
+   with `APP_URL/api/drive/callback` as the exact redirect URI. Add the pilot
+   Google accounts to the consent screen's test users.
+2. Set `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` and a dedicated
+   32-byte base64 `DRIVE_TOKEN_KEY` on the staging ResearchHub app. Set a separate
+   high-entropy `WEBDAV_INTERNAL_SECRET` on both the app and the Worker.
+3. Configure `RESEARCHHUB_ORIGIN` on the Worker as the staging app's HTTPS
+   origin. Use `workers/webdav/wrangler.toml` to deploy to a test hostname.
+   Set `ZOTERO_WEBDAV_ORIGIN` on the app to that hostname's HTTPS origin.
+4. Open Account → Zotero in ResearchHub. Connect a pilot Drive and generate a
+   password. In Zotero's My Library file syncing settings, enter the displayed
+   server URL, the username `researchhub` and the generated password. Run Verify
+   Server, then repeat using the iOS and Android clients.
+5. Verify uploads and downloads between the clients. Test a 95 MiB archive and
+   a file one byte larger, a disconnected Drive, a revoked password, an
+   interrupted upload, and two independent ResearchHub accounts. Measure Worker
+   execution time and memory with a realistic library before widening the pilot.
+
+This pilot uses one password per ResearchHub user. Replacing it invalidates that
+user's previous password. Disconnecting Drive ends ResearchHub sync and keeps the
+files in Drive. The account holder can also revoke Google access directly.
+
+To disable the pilot, remove `ZOTERO_WEBDAV_ORIGIN` and disable the Worker or
+remove its internal secret. Preserve the database mapping and Drive files so the
+pilot can resume. Document the last successful sync before changing clients back.
+
+### Pilot workspace and group policies
+
+After applying the Drive migrations, workspace admins can connect a workspace
+Drive and save a default in workspace Settings. Group admins can connect a group
+Drive from the group page. A workspace admin controls whether group admins and
+members may override the default. A permitted personal choice takes precedence
+over a permitted group choice. Members select their preference in their workspace
+Drive settings, linked from My account. Files without a group use the workspace
+Drive when the workspace default is group storage. Personal Zotero sync and
+backups use the member’s own connection.
+
+Enable a policy only after its destination accounts are connected. A workspace
+without a saved policy uses legacy storage. Saving a policy applies it to new
+manuscript versions, task attachments, review PDFs and Zotero group uploads. The
+new uploads accept up to 95 MiB. Existing links continue using the storage
+recorded at upload. A disconnected destination stops uploads until it reconnects.
+Drive account holders have direct access to files stored in their accounts.
+
+Use a test workspace and upload a file in each workflow to distinct test Drive
+accounts. Change the policy and check that the original events and download URLs
+still resolve. Have another authorized member open a group PDF on a phone
+without connecting their own Drive. Try the same URL after removing that member.
+
+Library PDFs can also be uploaded in ResearchHub from a phone or desktop.
+Personal uploads start private. A group upload starts visible to the group.
+Publishing to signed-in users or anyone with the link uses a ResearchHub URL.
+Group admins must approve each wider audience requested by an uploader.
+ResearchHub verifies the PDF checksum and serves the approved Drive revision.
+Drive retains that revision, including after ResearchHub publication is revoked.
+
+### Copy existing files gradually
+
+An uploader can copy legacy Zotero backups and group PDFs from their Zotero
+storage screen. Workspace Drive settings list eligible manuscript versions, task
+attachments and review PDFs for their uploader. Existing files over 95 MiB are
+eligible here. ResearchHub keeps the original location until the Drive copy
+passes checksum or byte comparison. Older files without an uploader remain
+available through their legacy links. Retain the verified originals through the
+pilot so recovery can restore the previous storage reference.
+
+A group PDF on an individual Drive can be offered to another group member. The
+member accepts and copies it to their own Drive while the original connection
+is healthy. Group admins may also request a move to the current policy Drive,
+with workspace permission if either account belongs to the workspace. The
+uploader reviews and accepts that move. In both cases ResearchHub verifies the
+copy before changing the stored location and preserves existing links and any
+approved audience. The source copy stays in its original Drive.

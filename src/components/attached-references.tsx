@@ -1,46 +1,76 @@
 // =============================================================
 // ATTACHED REFERENCES — the "References" card on a project or
-// paper page: what's attached, a picker from the SAME group's library,
-// Remove, and "Export … references (.bib)". The page has already checked
-// that the user may view it; attach/remove are checked again in the actions.
+// paper page: what's attached, a picker from the SAME group's library
+// in the SAME tenant, Remove, and "Export … references (.bib)".
 // =============================================================
 
 import Link from "next/link";
 import { and, asc, eq, notInArray } from "drizzle-orm";
 import { db } from "@/db";
 import { libraryReferences, projectReferences, submissionReferences } from "@/db/schema";
-import { attachReference, detachReference } from "@/app/(app)/groups/[id]/library/actions";
+import { attachReference, detachReference } from "@/app/t/[slug]/groups/[id]/library/actions";
 import { ActionForm } from "./action-form";
 import { SubmitButton } from "./submit-button";
 import { Card, EmptyState } from "./ui";
 
 type Target = { projectId: string } | { submissionId: string };
 
-export async function AttachedReferences({ target, groupId, canEdit }: { target: Target; groupId: string; canEdit: boolean }) {
+export async function AttachedReferences({
+  target,
+  tenantId,
+  tenantSlug,
+  groupId,
+  canEdit,
+}: {
+  target: Target;
+  tenantId: string;
+  tenantSlug: string;
+  groupId: string;
+  canEdit: boolean;
+}) {
   const isProject = "projectId" in target;
   const attached = isProject
     ? await db
         .select({ id: libraryReferences.id, citationKey: libraryReferences.citationKey, title: libraryReferences.title, year: libraryReferences.year })
         .from(projectReferences)
         .innerJoin(libraryReferences, eq(projectReferences.referenceId, libraryReferences.id))
-        .where(eq(projectReferences.projectId, target.projectId))
+        .where(and(eq(projectReferences.projectId, target.projectId), eq(libraryReferences.tenantId, tenantId)))
         .orderBy(asc(libraryReferences.citationKey))
     : await db
         .select({ id: libraryReferences.id, citationKey: libraryReferences.citationKey, title: libraryReferences.title, year: libraryReferences.year })
         .from(submissionReferences)
         .innerJoin(libraryReferences, eq(submissionReferences.referenceId, libraryReferences.id))
-        .where(eq(submissionReferences.submissionId, (target as { submissionId: string }).submissionId))
+        .where(and(eq(submissionReferences.submissionId, (target as { submissionId: string }).submissionId), eq(libraryReferences.tenantId, tenantId)))
         .orderBy(asc(libraryReferences.citationKey));
+
   const options = canEdit
     ? await db
         .select({ id: libraryReferences.id, citationKey: libraryReferences.citationKey, title: libraryReferences.title })
         .from(libraryReferences)
-        .where(and(eq(libraryReferences.groupId, groupId), attached.length ? notInArray(libraryReferences.id, attached.map((a) => a.id)) : undefined))
+        .where(
+          and(
+            eq(libraryReferences.tenantId, tenantId),
+            eq(libraryReferences.groupId, groupId),
+            attached.length ? notInArray(libraryReferences.id, attached.map((a) => a.id)) : undefined,
+          ),
+        )
         .orderBy(asc(libraryReferences.citationKey))
         .limit(1000)
     : [];
-  const hidden = isProject ? <input type="hidden" name="projectId" value={target.projectId} /> : <input type="hidden" name="submissionId" value={(target as { submissionId: string }).submissionId} />;
-  const exportHref = isProject ? `/api/library/export?project=${target.projectId}` : `/api/library/export?submission=${(target as { submissionId: string }).submissionId}`;
+
+  const hidden = (
+    <>
+      <input type="hidden" name="tenantSlug" value={tenantSlug} />
+      {isProject ? (
+        <input type="hidden" name="projectId" value={target.projectId} />
+      ) : (
+        <input type="hidden" name="submissionId" value={(target as { submissionId: string }).submissionId} />
+      )}
+    </>
+  );
+  const exportHref = isProject
+    ? `/api/t/${encodeURIComponent(tenantSlug)}/library/export?project=${encodeURIComponent(target.projectId)}`
+    : `/api/t/${encodeURIComponent(tenantSlug)}/library/export?submission=${encodeURIComponent((target as { submissionId: string }).submissionId)}`;
 
   return (
     <Card>
@@ -82,7 +112,7 @@ export async function AttachedReferences({ target, groupId, canEdit }: { target:
         (options.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">
             {attached.length ? "Everything in the library is attached. " : "The group's library is empty. "}
-            <Link href={`/groups/${groupId}/library`} className="font-medium text-indigo-600 hover:text-indigo-700">
+            <Link href={`/t/${tenantSlug}/groups/${groupId}/library`} className="font-medium text-indigo-600 hover:text-indigo-700">
               Open the library
             </Link>
           </p>

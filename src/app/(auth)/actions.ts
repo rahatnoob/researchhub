@@ -10,7 +10,16 @@ import { redirect } from "next/navigation";
 import { and, count, eq, gte, isNull, lt, min, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { emailTokens, groupInvites, loginAttempts, recoveryCodes, sessions, users } from "@/db/schema";
+import {
+  activityLogs,
+  emailTokens,
+  loginAttempts,
+  recoveryCodes,
+  sessions,
+  tenantInvites,
+  tenantMemberships,
+  users,
+} from "@/db/schema";
 import { sendNoticeLater, sendResetEmailLater, sendVerificationEmail } from "@/lib/account-emails";
 import { totpAvailable } from "@/lib/config";
 import { startSession } from "@/lib/devices";
@@ -19,10 +28,11 @@ import { createPendingLogin, deletePendingLogin, deleteSession, getPendingLogin,
 import type { FormState } from "@/lib/form-state";
 import { NewPasswordSchema, checkPassword, fakePasswordCheck, hashPassword } from "@/lib/passwords";
 import { leakedPasswordError } from "@/lib/password-checks";
+import { getPlatformSettings, resolvePrimaryTenant } from "@/lib/platform-settings";
 import { rateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request-info";
 import { logSecurityEvent } from "@/lib/security-log";
-import { getSettings } from "@/lib/settings";
+import { evaluateRegistrationPolicy } from "@/lib/tenant-core";
 import { checkTotp, decryptTotpSecret, hashRecoveryCode, looksLikeRecoveryCode } from "@/lib/totp";
 import { BOT_CHECK_MESSAGE, verifyTurnstile } from "@/lib/turnstile";
 import { safeLocalPath } from "@/lib/url";
@@ -35,7 +45,7 @@ export type { FormState };
 // never to another website like "//evil.com".
 // Browsers treat "/\evil.com" like "//evil.com", so backslashes are refused too.
 function safeNext(value: FormDataEntryValue | null) {
-  return safeLocalPath(value, "/dashboard");
+  return safeLocalPath(value, "/");
 }
 
 // ---------------- LOGIN ----------------
@@ -253,53 +263,77 @@ export async function register(_prev: FormState, formData: FormData): Promise<Fo
   const leaked = await leakedPasswordError(password, email);
   if (leaked) return { errors: { password: [leaked] }, values };
 
-  // Who may register is an admin setting (open / email domains / invite only)
-  const settings = await getSettings();
-  if (settings.registrationMode === "domains") {
-    const domain = email.split("@")[1] ?? "";
-    if (!settings.allowedDomains.includes(domain)) {
-      return { errors: { email: [`Registration is limited to ${settings.allowedDomains.map((d) => "@" + d).join(", ")} emails`] }, values };
-    }
-  }
-  if (settings.registrationMode === "invite") {
-    const [invite] = await db
-      .select({ id: groupInvites.id })
-      .from(groupInvites)
-      .where(and(eq(groupInvites.email, email), eq(groupInvites.status, "pending")));
-    if (!invite) {
-      return { errors: { email: ["Registration is by invitation only. Ask a supervisor to invite this email first."] }, values };
-    }
-  }
+  // In single-tenant mode, enforce the primary workspace's registration policy
+  // right at /register and auto-join newly created users in the same transaction.
+  // In multi-tenant mode, global registration creates a platform account and
+  // workspace join rules (open / domains / invite) are enforced at /join/<slug>.
+  const settings = await getPlatformSettings();
+  const primary = !settings.multiTenantEnabled ? await resolvePrimaryTenant(settings) : null;
+  const policy = primary ? await evaluateRegistrationPolicy(primary, email) : null;
 
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (existing) {
     return { errors: { email: ["An account with this email already exists"] }, values };
   }
 
+  if (primary && policy && !policy.allowed) {
+    const reason =
+      policy.reason === "domain_not_allowed"
+        ? `Registration is limited to ${primary.allowedDomains.map((d) => `@${d}`).join(", ")} emails`
+        : policy.reason === "invite_required"
+          ? "Registration is by invitation only"
+          : "Registration is currently unavailable";
+    return { errors: { email: [reason] }, values };
+  }
+
   const passwordHash = await hashPassword(password);
-  // The check above can race with a second sign-up for the same email
-  // (hashing takes a moment). The unique index on users.email is the real
-  // guard: if it fires, give the same friendly answer instead of an error page.
-  const [created] = await db
-    .insert(users)
-    .values({
-      name,
-      email,
-      passwordHash,
-      role: "researcher",
-      designation: designation || null,
-      department: "Department of Computer Science and Engineering",
-    })
-    .onConflictDoNothing({ target: users.email })
-    .returning({ id: users.id, sessionVersion: users.sessionVersion });
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(users)
+      .values({
+        name,
+        email,
+        passwordHash,
+        designation: designation || null,
+      })
+      .onConflictDoNothing({ target: users.email })
+      .returning({ id: users.id, sessionVersion: users.sessionVersion });
+    if (!row) return null;
+
+    if (primary && policy?.allowed) {
+      await tx
+        .insert(tenantMemberships)
+        .values({
+          tenantId: primary.id,
+          userId: row.id,
+          role: policy.role,
+          designation: designation || null,
+        })
+        .onConflictDoNothing({ target: [tenantMemberships.tenantId, tenantMemberships.userId] });
+
+      if (policy.tenantInviteId) {
+        await tx
+          .update(tenantInvites)
+          .set({ status: "accepted" })
+          .where(eq(tenantInvites.id, policy.tenantInviteId));
+      }
+
+      await tx.insert(activityLogs).values({
+        tenantId: primary.id,
+        actorId: row.id,
+        action: `joined workspace ${primary.name}`,
+        entityType: "tenant",
+        entityId: primary.id,
+      });
+    }
+
+    return row;
+  });
   if (!created) return { errors: { email: ["An account with this email already exists"] }, values };
 
-  // Logged in straight away, but every page sends them to /verify-email
-  // until they click the link (see requireUser). The send is awaited so a
-  // failure can be shown there; a failure never stops the sign-up.
   await startSession({ id: created.id, email, sessionVersion: created.sessionVersion });
   await sendVerificationEmail({ id: created.id, email, name });
-  redirect("/dashboard");
+  redirect(safeNext(formData.get("next")));
 }
 
 // ---------------- FORGOT PASSWORD ----------------

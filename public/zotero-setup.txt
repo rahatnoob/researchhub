@@ -1,0 +1,64 @@
+ResearchHub attachment storage
+
+Keep Zotero's free data sync on for references, notes and collections.
+Google Drive is your personal WebDAV file store. ResearchHub keeps separate
+private backup copies. The connector must run locally while Zotero syncs.
+This does not provide file access through Zotero's web reader. Google Drive
+and ResearchHub storage, requests and bandwidth may incur charges.
+
+Before switching, download all existing attachments and back up the entire
+Zotero data directory with Zotero closed. Never sync the database through
+Drive. Changing settings does not migrate or delete existing cloud files.
+
+1. Install Node.js 22+ and rclone. Download researchhub-zotero.mjs and open
+   a terminal in its folder. Run
+     rclone listremotes
+   If researchhub: is unused, run
+     rclone config create researchhub drive scope drive.file --no-output
+   Sign in to Google in your browser. Keep the remote private. Do not
+   overwrite an existing remote. If needed, use a different remote name
+   and set RH_DRIVE to that remote's path (e.g. mydrive:ResearchHub) on
+   every run. Use the same Google account and remote folder on each device.
+
+2. Open My account > Zotero storage and create a connector key. Copy the
+   key into the hidden terminal prompt after running
+     node researchhub-zotero.mjs connect
+   Then start the connector and leave this terminal open
+     node researchhub-zotero.mjs serve
+   Keys expire in 90 days. Save in a password manager for additional
+   computers. Replacing a key disconnects its previous clients. Connect
+   again on each computer and update its local WebDAV password. Keep keys
+   and passwords private. Local credentials are stored under
+   ~/.config/researchhub-zotero and in rclone's configuration.
+
+3. In Zotero Settings > Sync, select WebDAV for My Library file syncing.
+   Choose http and enter 127.0.0.1:8686/ without adding zotero.
+   Use username zotero and the local password printed by serve.
+   Click Verify Server. Sync a test attachment and check both stores.
+   This address works only on this computer. Repeat on each desktop.
+   Let Drive uploads finish before stopping serve. Allow five minutes for
+   backups, or run in another terminal
+     node researchhub-zotero.mjs backup
+   Check errors and backup history. ResearchHub keeps versions of .zip and
+   .prop files, including deleted items. Default quota is 2 GiB per user,
+   30,000 files and 95 MiB per file. Removing a copy from ResearchHub
+   leaves Drive unchanged. Active files may be backed up again.
+   To recover the latest complete version of each file into a new folder
+     node researchhub-zotero.mjs restore recovered
+   Verify the archive and property pairs before recovery. This is not a
+   point-in-time snapshot. Older versions can be downloaded individually.
+
+Group PDFs
+
+Zotero groups do not support WebDAV. Use linked URLs for new shared PDFs.
+In ResearchHub open the group's Library > Zotero group PDFs. Create a
+separate key there and choose a distinct profile name for each group.
+  node researchhub-zotero.mjs connect lab
+  node researchhub-zotero.mjs share "/path/to/paper.pdf" lab
+Attach the printed URL as a web link to the corresponding Zotero group
+item. Members need a ResearchHub login with library access. Drive holds a
+private copy in the uploader's account. Removing the ResearchHub PDF
+breaks the link. Edited PDFs require another share and link update.
+This does not sync native group files or PDF annotations. Review existing
+group file sync settings and storage separately before discontinuing any
+Zotero storage plan. Disabling sync alone does not free existing storage.

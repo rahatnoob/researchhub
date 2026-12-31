@@ -35,8 +35,8 @@ function isTyping() {
   return el instanceof HTMLSelectElement || el.isContentEditable;
 }
 
-// Polls /api/live for these scopes; calls onChange() when something changed
-export function useLive(scopes: string[], onChange: () => void) {
+// Polls /api/t/<slug>/live for these scopes; calls onChange() when something changed
+export function useLive(tenantSlug: string, scopes: string[], onChange: () => void) {
   const key = [...new Set(scopes)].sort().join(",");
   const last = useRef<Record<string, string> | null>(null);
   const lastChange = useRef(0); // set when polling starts
@@ -57,7 +57,7 @@ export function useLive(scopes: string[], onChange: () => void) {
       if (stopped) return;
       if (document.visibilityState === "visible") {
         try {
-          const res = await fetch(`/api/live?scopes=${encodeURIComponent(key)}`, { cache: "no-store" });
+          const res = await fetch(`/api/t/${encodeURIComponent(tenantSlug)}/live?scopes=${encodeURIComponent(key)}`, { cache: "no-store" });
           if (res.status === 429) lastChange.current = 0; // asked too often: slow down
           if (res.ok) {
             const { v } = (await res.json()) as { v: Record<string, string> };
@@ -92,13 +92,13 @@ export function useLive(scopes: string[], onChange: () => void) {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [key]);
+  }, [tenantSlug, key]);
 }
 
 type Registry = { add: (scopes: string[]) => () => void };
 const LiveContext = createContext<Registry | null>(null);
 
-export function LiveProvider({ children }: { children: ReactNode }) {
+export function LiveProvider({ tenantSlug, children }: { tenantSlug: string; children: ReactNode }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   // How many LiveRefresh components ask for each scope
@@ -149,7 +149,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
-  useLive(["notifications", ...Object.keys(counts)], refresh);
+  useLive(tenantSlug, ["notifications", ...Object.keys(counts)], refresh);
   // The same object every render, so <LiveRefresh> doesn't re-register in a loop
   const registry = useMemo(() => ({ add }), [add]);
 

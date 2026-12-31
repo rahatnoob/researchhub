@@ -9,12 +9,12 @@ import { expect, test, column, dbQuery, forceSelect, getId, login, resetDb, swit
 const IOT = "IoT Intrusion Detection with Federated Learning";
 const FAKE_NEWS = "Bangla Fake News Detection with LLMs";
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 async function openProject(page: Page, title: string) {
-  await page.goto(`/projects/${await getId("projects", "title", title)}`);
+  await page.goto(`/t/default/projects/${await getId("projects", "title", title)}`);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
@@ -24,7 +24,7 @@ const card = (page: Page, title: string) => page.getByRole("listitem").filter({ 
 test.describe("viewing projects", () => {
   test("arif sees the IoT project but not Bangla Fake News", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto("/projects");
+    await page.goto("/t/default/projects");
     await expect(page.getByRole("link", { name: new RegExp(IOT) })).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(FAKE_NEWS) })).toHaveCount(0);
     // Researchers don't manage a group, so no "New project"
@@ -33,7 +33,7 @@ test.describe("viewing projects", () => {
 
   test("the status filter works", async ({ page }) => {
     await login(page, "kamal@lab.test");
-    await page.goto("/projects");
+    await page.goto("/t/default/projects");
     await page.getByRole("link", { name: "Planning", exact: true }).click();
     await expect(page.getByRole("link", { name: /Botnet Traffic Dataset Survey/ })).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(IOT) })).toHaveCount(0);
@@ -44,14 +44,14 @@ test.describe("viewing projects", () => {
   test("mim opening the IoT project's URL gets No access", async ({ page }) => {
     const id = await getId("projects", "title", IOT);
     await login(page, "mim@lab.test");
-    await page.goto(`/projects/${id}`);
+    await page.goto(`/t/default/projects/${id}`);
     await expect(page).toHaveURL(/\/forbidden$/);
-    await expect(page.getByText("403 · No access")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
   });
 
   test("researchers can't open /projects/new", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto("/projects/new");
+    await page.goto("/t/default/projects/new");
     await expect(page).toHaveURL(/\/forbidden$/);
   });
 });
@@ -60,7 +60,7 @@ test.describe("kamal creates projects", () => {
   test("a new project with two members appears on /projects", async ({ page }) => {
     const title = unique("Zero-Day Detection");
     await login(page, "kamal@lab.test");
-    await page.goto("/projects");
+    await page.goto("/t/default/projects");
     await page.getByRole("link", { name: "New project" }).click();
     await page.getByLabel("Group").selectOption({ label: "Network Security Lab" });
     await page.getByLabel("Title").fill(title);
@@ -77,20 +77,20 @@ test.describe("kamal creates projects", () => {
     await expect(page.getByRole("listitem", { name: "Member Arif Hasan" })).toBeVisible();
     await expect(page.getByRole("listitem", { name: "Member Tanvir Ahmed" })).toBeVisible();
 
-    await page.goto("/projects");
+    await page.goto("/t/default/projects");
     await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
   });
 
   test("an end date before the start date is rejected", async ({ page }) => {
     await login(page, "kamal@lab.test");
-    await page.goto("/projects/new");
+    await page.goto("/t/default/projects/new");
     await page.getByLabel("Group").selectOption({ label: "Network Security Lab" });
     await page.getByLabel("Title").fill(unique("Backwards Project"));
     await page.getByLabel("Start date").fill("2027-06-01");
     await page.getByLabel("End date").fill("2027-01-01");
     await page.getByRole("button", { name: "Create project" }).click();
     await expect(page.getByText("The end date can't be before the start date")).toBeVisible();
-    await expect(page).toHaveURL(/\/projects\/new$/);
+    await expect(page).toHaveURL(/\/t\/default\/projects\/new$/);
   });
 
   test("delete is blocked on a project with a linked submission", async ({ page }) => {
@@ -124,7 +124,11 @@ test.describe("arif on the IoT board", () => {
     await card(page, title).getByLabel(/^Move/).selectOption({ label: "In review" });
     await expect(column(page, "In review").getByText(title)).toBeVisible();
 
-    // It stuck: still in review after a reload
+    // The card moves optimistically. Reloading before the action commits can cancel it.
+    await expect.poll(async () => {
+      const [row] = await dbQuery("select status from tasks where title = ?", [title]);
+      return row?.status;
+    }).toBe("in_review");
     await page.reload();
     await expect(column(page, "In review").getByText(title)).toBeVisible();
   });
@@ -191,7 +195,7 @@ test.describe("kamal reviews tasks", () => {
   test("sends a task back to In progress from the task page", async ({ page }) => {
     const title = "Preprocess CIC-IoT-2023 dataset";
     await login(page, "kamal@lab.test");
-    await page.goto(`/tasks/${await getId("tasks", "title", title)}`);
+    await page.goto(`/t/default/tasks/${await getId("tasks", "title", title)}`);
     await page.getByRole("button", { name: "Request changes" }).click();
     await expect(page.getByText("In progress", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Move to In review" })).toBeVisible();
@@ -202,7 +206,7 @@ test.describe("kamal reviews tasks", () => {
   test("arif moving a task to In review notifies kamal", async ({ page }) => {
     const title = "Train centralised CNN baseline";
     await login(page, "arif@lab.test");
-    await page.goto(`/tasks/${await getId("tasks", "title", title)}`);
+    await page.goto(`/t/default/tasks/${await getId("tasks", "title", title)}`);
     await expect(page.getByRole("button", { name: "Move to Done" })).toHaveCount(0);
     await page.getByRole("button", { name: "Move to In review" }).click();
     await expect(page.getByRole("button", { name: "Move to To do" })).toBeVisible();
@@ -224,13 +228,13 @@ test.describe("task rules", () => {
     await expect(page.getByLabel("Assignee").locator("option", { hasText: "Mim Akter" })).toHaveCount(0);
     await forceSelect(page.getByLabel("Assignee"), userId("mim"));
     await page.getByRole("button", { name: "Create task" }).click();
-    await expect(page.getByText("The assignee must be a member of this project")).toBeVisible();
+    await expect(page.getByText("The assignee must be an active member of this project")).toBeVisible();
     expect(await dbQuery("select id from tasks where title = 'Sneaky task'")).toHaveLength(0);
   });
 
   test("arif can't delete tasks or edit other people's tasks", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/tasks/${await getId("tasks", "title", "Draft methodology section")}`);
+    await page.goto(`/t/default/tasks/${await getId("tasks", "title", "Draft methodology section")}`);
     await expect(page.getByText("Assignee", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Delete task" })).toHaveCount(0);
     await expect(page.getByText("Edit task")).toHaveCount(0); // kamal created it
@@ -276,7 +280,7 @@ test.describe("removing members", () => {
 
   test("removing a group member also removes them from that group's projects", async ({ page }) => {
     await login(page, "kamal@lab.test");
-    await page.goto("/groups");
+    await page.goto("/t/default/groups");
     await page.getByRole("link", { name: /Network Security Lab/ }).click();
     page.once("dialog", (d) => d.accept());
     await page.getByRole("row", { name: /Tanvir Ahmed/ }).getByRole("button", { name: "Remove" }).click();
@@ -299,7 +303,7 @@ test.describe("/tasks (My tasks)", () => {
   test("shows arif's tasks, and done ones only on request", async ({ page }) => {
     await login(page, "arif@lab.test");
     await page.getByRole("link", { name: "My tasks" }).click();
-    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page).toHaveURL(/\/t\/default\/tasks$/);
     await expect(page.getByRole("link", { name: "Train centralised CNN baseline" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Preprocess CIC-IoT-2023 dataset" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Summarise 20 related papers" })).toHaveCount(0);
@@ -309,7 +313,7 @@ test.describe("/tasks (My tasks)", () => {
 
   test("an overdue task shows as overdue for mim", async ({ page }) => {
     await login(page, "mim@lab.test");
-    await page.goto("/tasks");
+    await page.goto("/t/default/tasks");
     const item = page.getByRole("listitem").filter({ hasText: "Label 1,000 articles" });
     await expect(item.getByText(/Overdue/)).toBeVisible();
     await expect(page.getByText("1 overdue task needs your attention.")).toBeVisible();

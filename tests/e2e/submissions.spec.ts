@@ -4,19 +4,19 @@
 // =============================================================
 
 import type { Page } from "@playwright/test";
-import { expect, test, dbQuery, getId, login, makePdf, resetDb, switchUser, unique, userId, watchForErrors } from "./helpers";
+import { WORKER_ORIGIN, expect, test, dbQuery, getId, login, makePdf, resetDb, switchUser, unique, userId, watchForErrors } from "./helpers";
 
 const FEDIOT = "FedIoT-IDS: Federated Intrusion Detection for Smart Homes"; // NSL, arif is author #1
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 // ---------- small helpers ----------
 
 // Arif starts a paper in Network Security Lab with Tanvir as co-author
 async function createPaper(page: Page, title: string) {
-  await page.goto("/submissions");
+  await page.goto("/t/default/submissions");
   await page.getByRole("link", { name: "New submission" }).click();
   await page.getByLabel("Group").selectOption({ label: "Network Security Lab" });
   await page.getByLabel("Title").fill(title);
@@ -84,7 +84,7 @@ test.describe("arif's paper", () => {
 
   test("Mark as submitted isn't offered before approval, and the server refuses it", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/submissions/${await getId("submissions", "title", FEDIOT)}`); // seeded in internal review
+    await page.goto(`/t/default/submissions/${await getId("submissions", "title", FEDIOT)}`); // seeded in internal review
     await expect(currentStep(page)).toHaveText("Internal review");
     await expect(page.getByRole("button", { name: "Mark as submitted" })).toHaveCount(0);
     await expect(page.getByText("The supervisor must approve it first.")).toBeVisible();
@@ -106,7 +106,7 @@ test.describe("arif's paper", () => {
 
   test("kamal requests changes: back to drafting, with the comment visible", async ({ page }) => {
     await login(page, "kamal@lab.test");
-    await page.goto(`/submissions/${await getId("submissions", "title", FEDIOT)}`);
+    await page.goto(`/t/default/submissions/${await getId("submissions", "title", FEDIOT)}`);
     await page.getByRole("button", { name: "Request changes", exact: true }).click(); // a dialog
     // Spaces get past the browser's "required" check; the server refuses them
     await page.getByLabel("What should change?").fill("   ");
@@ -159,6 +159,7 @@ test.describe("arif's paper", () => {
 
     // A second tab, still showing the "Record decision" form, for the forced resubmit below
     const stale = await context.newPage();
+    await stale.route((u) => u.pathname.endsWith("/live"), (r) => r.fulfill({ status: 204 }));
     await stale.goto(url);
 
     await page.getByRole("button", { name: "Record decision", exact: true }).click(); // a dialog
@@ -206,10 +207,10 @@ test.describe("arif's paper", () => {
 // Security review fix: the approval belongs to the PDF the supervisor read
 test.describe("approval is for the version the supervisor saw", () => {
   // Stop live updates on a page, so it keeps showing what it showed (a stale tab)
-  const keepStale = (page: Page) => page.route((url) => url.pathname === "/api/live", (route) => route.fulfill({ status: 204 }));
+  const keepStale = (page: Page) => page.route((url) => url.pathname.endsWith("/live"), (route) => route.fulfill({ status: 204 }));
 
   test("a new upload after approval clears it, and a stale 'Mark as submitted' is refused", async ({ page, context }) => {
-    const url = `/submissions/${await getId("submissions", "title", FEDIOT)}`; // seeded in internal review, v1 uploaded
+    const url = `/t/default/submissions/${await getId("submissions", "title", FEDIOT)}`; // seeded in internal review, v1 uploaded
     await login(page, "kamal@lab.test");
     await page.goto(url);
     await act(page, "Approve");
@@ -249,13 +250,13 @@ test.describe("approval is for the version the supervisor saw", () => {
   });
 
   test("Approve is refused if a newer version arrived after the page was opened", async ({ page, browser, browserErrors }) => {
-    const url = `/submissions/${await getId("submissions", "title", FEDIOT)}`;
+    const url = `/t/default/submissions/${await getId("submissions", "title", FEDIOT)}`;
     await login(page, "kamal@lab.test");
     await keepStale(page);
     await page.goto(url);
 
     // Meanwhile arif uploads v2 on his own computer
-    const arifContext = await browser.newContext({ baseURL: "http://localhost:3100" });
+    const arifContext = await browser.newContext({ baseURL: WORKER_ORIGIN });
     await watchForErrors(arifContext, browserErrors);
     const arif = await arifContext.newPage();
     await login(arif, "arif@lab.test");
@@ -274,7 +275,7 @@ test.describe("approval is for the version the supervisor saw", () => {
 test.describe("uploads", () => {
   test("a non-PDF and a fake PDF are both rejected", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/submissions/${await getId("submissions", "title", FEDIOT)}`);
+    await page.goto(`/t/default/submissions/${await getId("submissions", "title", FEDIOT)}`);
     await upload(page, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("just some notes") });
     await expect(page.getByText("Only PDF files can be uploaded")).toBeVisible();
     // A text file renamed to .pdf: the browser calls it a PDF, but it doesn't start with %PDF
@@ -290,15 +291,15 @@ test.describe("access", () => {
     const id = await getId("submissions", "title", FEDIOT);
     const [version] = await dbQuery("select id from manuscript_versions where submission_id = ?", [id]);
     await login(page, "mim@lab.test");
-    await page.goto(`/submissions/${id}`);
+    await page.goto(`/t/default/submissions/${id}`);
     await expect(page).toHaveURL(/\/forbidden$/);
-    const res = await page.request.get(`/api/files/${version.id}`);
+    const res = await page.request.get(`/api/t/default/files/${version.id}`);
     expect(res.status()).toBe(403);
   });
 
   test("arif can download his own version", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/submissions/${await getId("submissions", "title", FEDIOT)}`);
+    await page.goto(`/t/default/submissions/${await getId("submissions", "title", FEDIOT)}`);
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("listitem", { name: "Version 1" }).getByRole("link", { name: "Download" }).click();
     const download = await downloadPromise;
@@ -313,7 +314,7 @@ test.describe("access", () => {
 
   test("logged-out file requests get 401", async ({ page }) => {
     const [version] = await dbQuery("select id from manuscript_versions limit 1");
-    const res = await page.request.get(`/api/files/${version.id}`);
+    const res = await page.request.get(`/api/t/default/files/${version.id}`);
     expect(res.status()).toBe(401);
   });
 });
@@ -322,7 +323,7 @@ test.describe("venues", () => {
   test("kamal adds a venue", async ({ page }) => {
     const name = unique("Journal of Network Security");
     await login(page, "kamal@lab.test");
-    await page.goto("/venues");
+    await page.goto("/t/default/venues");
     await page.getByRole("button", { name: "Add venue" }).click(); // opens the dialog
     await page.getByLabel("Venue name").fill(name);
     await page.getByLabel("Type", { exact: true }).selectOption("journal");
@@ -335,7 +336,7 @@ test.describe("venues", () => {
 
   test("filters and deadline labels", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto("/venues");
+    await page.goto("/t/default/venues");
     await page.getByRole("link", { name: "Conference", exact: true }).click(); // type names come from Settings
     await expect(page.getByRole("row", { name: /IEEE Access/ })).toHaveCount(0);
     await expect(page.getByRole("row", { name: /ICCIT/ })).toContainText(/\d+ days left/); // deadline in 25 days
@@ -343,7 +344,7 @@ test.describe("venues", () => {
 
   test("arif sees no add/edit controls, and a forced add is refused", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto("/venues");
+    await page.goto("/t/default/venues");
     await expect(page.getByText("Add venue")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
 
@@ -359,7 +360,7 @@ test.describe("venues", () => {
 
   test("deleting a venue that's in use is blocked; an unused one can be deleted", async ({ page }) => {
     await login(page, "kamal@lab.test");
-    await page.goto("/venues");
+    await page.goto("/t/default/venues");
     const used = page.getByRole("row", { name: /IEEE Access/ });
     await expect(used.getByText("In use")).toBeVisible();
     await expect(used.getByRole("button", { name: "Delete" })).toHaveCount(0);
@@ -394,11 +395,11 @@ test.describe("notifications and dashboards", () => {
     await expect(currentStep(page)).toHaveText("Internal review");
 
     await switchUser(page, "kamal@lab.test");
-    await page.goto("/notifications");
+    await page.goto("/t/default/notifications");
     await page.getByRole("button", { name: `Arif Hasan sent "${title}" for internal review (unread)` }).click();
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     // ...and it's on his dashboard's "Papers waiting for your approval"
-    await page.goto("/dashboard");
+    await page.goto("/t/default/dashboard");
     await expect(page.getByRole("link", { name: title })).toBeVisible();
   });
 
@@ -412,7 +413,7 @@ test.describe("notifications and dashboards", () => {
 
   test("mim sees only her groups' papers on /submissions", async ({ page }) => {
     await login(page, "mim@lab.test");
-    await page.goto("/submissions");
+    await page.goto("/t/default/submissions");
     await expect(page.getByRole("link", { name: /Bangla Fake News/ })).toBeVisible();
     await expect(page.getByRole("link", { name: FEDIOT })).toHaveCount(0);
   });

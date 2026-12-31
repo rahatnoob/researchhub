@@ -9,13 +9,13 @@ import { expect, test, getGroupId, login, resetDb, unique } from "./helpers";
 
 const NSL = "Network Security Lab";
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 // Open a group from the /groups list by clicking its card
 async function openGroup(page: Page, name: string) {
-  await page.goto("/groups");
+  await page.goto("/t/default/groups");
   await page.getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
@@ -30,7 +30,7 @@ async function invite(page: Page, email: string) {
 test.describe("admin", () => {
   test("sees both groups and the New group button", async ({ page }) => {
     await login(page, "admin@lab.test");
-    await page.goto("/groups");
+    await page.goto("/t/default/groups");
     await expect(page.getByRole("link", { name: /Network Security Lab/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /Applied AI Lab/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "New group" })).toBeVisible();
@@ -38,26 +38,26 @@ test.describe("admin", () => {
 
   test("an empty name shows an error", async ({ page }) => {
     await login(page, "admin@lab.test");
-    await page.goto("/groups/new");
+    await page.goto("/t/default/groups/new");
     // Spaces get past the browser's "required" check, so this tests the server's zod check
     await page.getByLabel("Name").fill("   ");
     await page.getByLabel("Supervisor").selectOption({ label: "Dr. Nusrat Jahan" });
     await page.getByRole("button", { name: "Create group" }).click();
     await expect(page.getByText("Name must be at least 2 characters")).toBeVisible();
-    await expect(page).toHaveURL(/\/groups\/new$/);
+    await expect(page).toHaveURL(/\/t\/default\/groups\/new$/);
   });
 
   test("creating a group works", async ({ page }) => {
     const name = unique("Robotics Lab");
     await login(page, "admin@lab.test");
-    await page.goto("/groups/new");
+    await page.goto("/t/default/groups/new");
     await page.getByLabel("Name").fill(name);
     await page.getByLabel("Description").fill("Robots and control systems.");
     await page.getByLabel("Supervisor").selectOption({ label: "Dr. Nusrat Jahan" });
     await page.getByRole("button", { name: "Create group" }).click();
 
     // Lands on the new group's page, with the supervisor as lead
-    await expect(page).toHaveURL(/\/groups\/[^/]+$/);
+    await expect(page).toHaveURL(/\/t\/default\/groups\/[^/]+$/);
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     // The header paragraph (the hidden "Edit group" textarea holds the same text)
     await expect(page.getByRole("paragraph").filter({ hasText: "Robots and control systems." })).toBeVisible();
@@ -65,14 +65,14 @@ test.describe("admin", () => {
     await expect(leadRow.getByText("lead", { exact: true })).toBeVisible();
 
     // ...and it shows up in the list
-    await page.goto("/groups");
+    await page.goto("/t/default/groups");
     await expect(page.getByRole("link", { name: new RegExp(name) })).toBeVisible();
   });
 
   test("deleting a new group works", async ({ page }) => {
     const name = unique("Temp Group");
     await login(page, "admin@lab.test");
-    await page.goto("/groups/new");
+    await page.goto("/t/default/groups/new");
     await page.getByLabel("Name").fill(name);
     await page.getByLabel("Supervisor").selectOption({ label: "Dr. Kamal Hossain" });
     await page.getByRole("button", { name: "Create group" }).click();
@@ -81,7 +81,7 @@ test.describe("admin", () => {
     page.once("dialog", (dialog) => dialog.accept()); // say "OK" to the confirm() popup
     await page.getByRole("button", { name: "Delete group" }).click();
 
-    await expect(page).toHaveURL(/\/groups$/);
+    await expect(page).toHaveURL(/\/t\/default\/groups$/);
     await expect(page.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
   });
 
@@ -166,7 +166,7 @@ test.describe("sadia (invited researcher)", () => {
     await expect(notice).toBeVisible();
 
     await notice.click();
-    await expect(page).toHaveURL(/\/groups$/);
+    await expect(page).toHaveURL(/\/t\/default\/groups$/);
     await expect(page.getByRole("link", { name: /Network Security Lab/ })).toHaveCount(0); // not a member yet
 
     const invitations = page.getByRole("heading", { name: "Pending invitations" });
@@ -186,8 +186,8 @@ test.describe("mim (not a member)", () => {
   test("opening Network Security Lab's URL directly shows No access", async ({ page }) => {
     const id = await getGroupId(NSL);
     await login(page, "mim@lab.test");
-    await page.goto(`/groups/${id}`);
+    await page.goto(`/t/default/groups/${id}`);
     await expect(page).toHaveURL(/\/forbidden$/);
-    await expect(page.getByText("403 · No access")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
   });
 });

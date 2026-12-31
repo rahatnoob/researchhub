@@ -1,0 +1,1 @@
+ALTER TABLE `literature_reviews` ADD `enabled_features` text;

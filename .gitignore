@@ -16,6 +16,8 @@
 /blob-report/
 /playwright/.cache/
 test.db*
+test-template.db*
+test-w*.db*
 /coverage
 
 # next.js
@@ -58,6 +60,7 @@ next-env.d.ts
 *.db-shm
 /uploads
 /test-uploads
+/test-uploads-w*
 /backups
 restored-*.db
 backup-*.sql.gz.enc

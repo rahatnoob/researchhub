@@ -28,7 +28,7 @@ export async function confirmEmailLink(_prev: FormState, formData: FormData): Pr
     await db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, user.id));
     await logSecurityEvent({ type: "email_verified", userId: user.id, email: user.email, detail: "Email verified with the emailed link" });
     revalidatePath("/", "layout");
-    redirect("/dashboard?verified=1");
+    redirect("/?verified=1");
   }
 
   // change_email: only if the new address is still free when the link is clicked

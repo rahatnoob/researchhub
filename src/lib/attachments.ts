@@ -32,9 +32,9 @@ export function extensionOf(fileName: string): AttachmentExt | null {
   return ext && Object.hasOwn(ATTACHMENT_TYPES, ext) ? (ext as AttachmentExt) : null;
 }
 
-// Folder of one task's files
-export function attachmentPrefix(taskId: string) {
-  return `tasks/${taskId}/`;
+// Multi-tenant namespaced folder of one task's files
+export function tenantAttachmentPrefix(tenantId: string, taskId: string) {
+  return `tenants/${tenantId}/tasks/${taskId}/`;
 }
 
 // "Results (final).XLSX" → "results-final" (for the storage key only)

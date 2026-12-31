@@ -2,18 +2,18 @@
 // digest, unsubscribe, push notifications (outbox mode), installable app,
 // calendar + .ics feed.
 import type { Page } from "@playwright/test";
-import { dbQuery, expect, getId, lastEmail, linkIn, login, resetDb, switchUser, test, userId } from "./helpers";
+import { WORKER_ORIGIN, dbQuery, expect, getId, lastEmail, linkIn, login, resetDb, switchUser, test, userId } from "./helpers";
 
 const ARIF_TASK = "Train centralised CNN baseline"; // arif's, Network Security Lab
 const SADIA_TASK = "Scrape 5,000 news articles"; // Applied AI Lab: arif can't view it
 const CRON = { Authorization: "Bearer test-cron-secret" }; // CRON_SECRET in playwright.config.ts
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 async function openTask(page: Page, title: string) {
-  await page.goto(`/tasks/${await getId("tasks", "title", title)}`);
+  await page.goto(`/t/default/tasks/${await getId("tasks", "title", title)}`);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
@@ -40,11 +40,11 @@ test.describe("dark mode", () => {
     expect(bg).not.toBe("rgb(248, 250, 252)"); // not the light slate-50
 
     // A fresh load: the server already sends the dark class (no flash)
-    const html = await (await page.request.get("/dashboard")).text();
+    const html = await (await page.request.get("/t/default/dashboard")).text();
     expect(html).toMatch(/<html[^>]*class="[^"]*\bdark\b/);
 
     // Every main page loads in dark mode without errors, and fits 390px
-    for (const path of ["/dashboard", "/projects", "/tasks", "/calendar", "/submissions", "/venues", "/notifications", "/account"]) {
+    for (const path of ["/t/default/dashboard", "/t/default/projects", "/t/default/tasks", "/t/default/calendar", "/t/default/submissions", "/t/default/venues", "/t/default/notifications", "/account"]) {
       await page.goto(path);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${path} is wider than the phone`).toBeLessThanOrEqual(1);
@@ -57,8 +57,8 @@ test.describe("dark mode", () => {
 
   test("a made-up theme value is ignored", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.context().addCookies([{ name: "theme", value: "<script>", url: "http://localhost:3100" }]);
-    await page.goto("/dashboard");
+    await page.context().addCookies([{ name: "theme", value: "<script>", url: WORKER_ORIGIN }]);
+    await page.goto("/t/default/dashboard");
     await expect(page.locator("html")).toHaveClass(/theme-system/);
   });
 });
@@ -156,13 +156,13 @@ test.describe("comments: formatting and mentions", () => {
   test("the name lookup refuses tasks you can't view", async ({ page }) => {
     await login(page, "arif@lab.test");
     const theirs = await getId("tasks", "title", SADIA_TASK);
-    const res = await page.request.get(`/api/mentions?taskId=${theirs}&q=`);
+    const res = await page.request.get(`/api/t/default/mentions?taskId=${theirs}&q=`);
     expect(res.status()).toBe(404);
-    const mine = await page.request.get(`/api/mentions?taskId=${await getId("tasks", "title", ARIF_TASK)}&q=kam`);
+    const mine = await page.request.get(`/api/t/default/mentions?taskId=${await getId("tasks", "title", ARIF_TASK)}&q=kam`);
     expect((await mine.json()).people.map((p: { name: string }) => p.name)).toEqual(["Dr. Kamal Hossain"]);
     // Logged out
     await page.context().clearCookies();
-    expect((await page.request.get(`/api/mentions?taskId=${theirs}`)).status()).toBe(401);
+    expect((await page.request.get(`/api/t/default/mentions?taskId=${theirs}`)).status()).toBe(401);
   });
 });
 
@@ -225,7 +225,7 @@ test.describe("digest emails (cron)", () => {
     // Only arif (daily) and the admin (daily, but nothing to report) get one today
     await dbQuery("update users set digest_frequency = 'off'");
     await dbQuery("update users set digest_frequency = 'daily' where id in (?, ?)", [userId("arif"), userId("admin")]);
-    await dbQuery("update app_settings set deadline_warning_days = 1"); // no venue deadline inside the window
+    await dbQuery("update tenants set deadline_warning_days = 1 where id = 'tenant-default'"); // no venue deadline inside the window
     await dbQuery("update notifications set read = 1 where user_id = ?", [userId("admin")]);
     const before = Math.floor(Date.now() / 1000);
 
@@ -260,7 +260,7 @@ test.describe("app install and push notifications", () => {
     const res = await request.get("/manifest.webmanifest");
     expect(res.status()).toBe(200);
     const manifest = await res.json();
-    expect(manifest).toMatchObject({ name: "ResearchHub", start_url: "/dashboard", display: "standalone" });
+    expect(manifest).toMatchObject({ name: "ResearchHub", start_url: "/", display: "standalone" });
     const sizes = manifest.icons.map((i: { sizes: string; purpose: string }) => `${i.sizes} ${i.purpose}`);
     expect(sizes).toEqual(["192x192 any", "512x512 any", "512x512 maskable"]);
     for (const icon of manifest.icons) {
@@ -272,11 +272,11 @@ test.describe("app install and push notifications", () => {
   test("the service worker registers and never caches pages or API responses", async ({ page }) => {
     await login(page, "arif@lab.test");
     const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
-    expect(scope).toBe("http://localhost:3100/");
+    expect(scope).toBe(`${WORKER_ORIGIN}/`);
     // Visit a few pages and APIs, then look inside every cache the worker made
-    await page.goto("/tasks");
+    await page.goto("/t/default/tasks");
     await page.goto("/account");
-    await page.request.get("/api/search?q=a");
+    await page.request.get("/api/t/default/search?q=a");
     await page.reload();
     const cached = await page.evaluate(async () => {
       const urls: string[] = [];
@@ -332,7 +332,7 @@ test.describe("app install and push notifications", () => {
     await postComment(page, "Push test @[Tanvir Ahmed]");
     await expect
       .poll(async () => (await dbQuery("select payload from push_outbox where endpoint = ?", [endpoint])).map((r) => JSON.parse(String(r.payload))))
-      .toEqual([{ body: `Arif Hasan mentioned you on "${ARIF_TASK}"`, url: `/tasks/${await getId("tasks", "title", ARIF_TASK)}` }]);
+      .toEqual([{ body: `Arif Hasan mentioned you on "${ARIF_TASK}"`, url: `/t/default/tasks/${await getId("tasks", "title", ARIF_TASK)}` }]);
 
     // Tanvir turns mention pushes off: the next mention isn't pushed
     await dbQuery("update users set notify_prefs = ? where id = ?", [JSON.stringify({ mention: { email: true, push: false } }), userId("tanvir")]);
@@ -353,18 +353,18 @@ async function monthOf(title: string) {
 test.describe("calendar", () => {
   test("shows my items only; the all-tasks toggle stays inside my groups", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/calendar?month=${await monthOf(ARIF_TASK)}`);
+    await page.goto(`/t/default/calendar?month=${await monthOf(ARIF_TASK)}`);
     const grid = page.getByRole("grid");
     await expect(grid.getByRole("link", { name: ARIF_TASK })).toBeVisible();
     await expect(grid.getByRole("link", { name: SADIA_TASK })).toHaveCount(0);
 
-    await page.goto(`/calendar?month=${await monthOf("Set up Flower federated learning framework")}&all=1`);
+    await page.goto(`/t/default/calendar?month=${await monthOf("Set up Flower federated learning framework")}&all=1`);
     await expect(grid.getByRole("link", { name: "Set up Flower federated learning framework" })).toBeVisible(); // tanvir's, same lab
     await expect(page.locator("[data-event-type]").filter({ hasText: /Scrape 5,000|Label 1,000|BanglaBERT/ })).toHaveCount(0);
 
     // Clicking an item opens it
     await grid.getByRole("link", { name: "Set up Flower federated learning framework" }).click();
-    await expect(page).toHaveURL(/\/tasks\//);
+    await expect(page).toHaveURL(/\/t\/default\/tasks\//);
   });
 
   test("filters hide a type; Previous/Next/Today move between months", async ({ page }) => {
@@ -372,7 +372,7 @@ test.describe("calendar", () => {
     const [venue] = await dbQuery("select deadline from venues where name like 'International Conference on Computer%'");
     const d = new Date(Number(venue.deadline) * 1000);
     const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    await page.goto(`/calendar?month=${month}`);
+    await page.goto(`/t/default/calendar?month=${month}`);
     const venueChip = page.getByRole("grid").locator('[data-event-type="venue"]').filter({ hasText: "ICCIT" });
     await expect(venueChip).toBeVisible();
     await page.getByRole("navigation", { name: "Show on the calendar" }).getByRole("link", { name: "Venue deadlines" }).click();
@@ -390,30 +390,30 @@ test.describe("calendar", () => {
   test("phones get an agenda list", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, "arif@lab.test");
-    await page.goto(`/calendar?month=${await monthOf(ARIF_TASK)}`);
+    await page.goto(`/t/default/calendar?month=${await monthOf(ARIF_TASK)}`);
     await expect(page.getByRole("grid")).toBeHidden();
     await expect(page.getByRole("list", { name: /^Agenda for/ }).getByRole("link", { name: ARIF_TASK })).toBeVisible();
   });
 
   test("the admin chooses the first day of the week (default Saturday)", async ({ page }) => {
     await login(page, "admin@lab.test");
-    await page.goto("/calendar");
+    await page.goto("/t/default/calendar");
     await expect(page.getByRole("grid").locator("xpath=preceding-sibling::div[1]/div").first()).toHaveText("Sat");
-    await page.goto("/admin/settings");
+    await page.goto("/t/default/admin/settings");
     await page.getByLabel("Week starts on").selectOption("1");
     await page.getByRole("button", { name: "Save settings" }).click();
     await expect(page.getByRole("status")).toContainText(/saved/i);
-    await page.goto("/calendar");
+    await page.goto("/t/default/calendar");
     await expect(page.getByRole("grid").locator("xpath=preceding-sibling::div[1]/div").first()).toHaveText("Mon");
   });
 
   test("the .ics feed is valid, permission-filtered, and dies when regenerated or revoked", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto("/account");
+    await page.goto("/t/default/calendar");
     await page.getByRole("button", { name: "Make my calendar link" }).click();
     const url = await page.getByLabel(/Your calendar link/).inputValue();
-    expect(url).toMatch(/^http:\/\/localhost:3100\/api\/calendar\/[\w-]{40,}\.ics$/);
-    const [row] = await dbQuery("select calendar_token_hash from users where id = ?", [userId("arif")]);
+    expect(url).toMatch(new RegExp(`^${WORKER_ORIGIN}/api/calendar/[\\w-]{40,}\\.ics$`));
+    const [row] = await dbQuery("select calendar_token_hash from tenant_memberships where tenant_id = 'tenant-default' and user_id = ?", [userId("arif")]);
     expect(String(row.calendar_token_hash)).not.toContain(url.split("/").pop()!.replace(".ics", "")); // only the hash is stored
 
     await page.context().clearCookies(); // calendar apps don't log in
@@ -440,7 +440,7 @@ test.describe("calendar", () => {
 
     // A new link kills the old one; turning it off kills the new one
     await login(page, "arif@lab.test");
-    await page.goto("/account");
+    await page.goto("/t/default/calendar");
     await page.getByRole("button", { name: "Make a new link" }).click();
     const newUrl = await page.getByLabel(/Your calendar link/).inputValue();
     expect(newUrl).not.toBe(url);
@@ -457,7 +457,7 @@ test.describe("calendar", () => {
     const title = "Check results; compare A, B and C \\ then write a long summary of everything for the paper";
     await dbQuery("update tasks set title = ? where title = ?", [title, ARIF_TASK]);
     await login(page, "arif@lab.test");
-    await page.goto("/account");
+    await page.goto("/t/default/calendar");
     await page.getByRole("button", { name: "Make my calendar link" }).click();
     const url = await page.getByLabel(/Your calendar link/).inputValue();
     const ics = await (await page.request.get(url)).text();

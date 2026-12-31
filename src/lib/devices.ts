@@ -106,6 +106,7 @@ export async function startSession(user: { id: string; email: string; sessionVer
     });
     await sendEmail(
       await renderEmail({
+        tenantName: "ResearchHub",
         to: user.email,
         subject: `New sign-in from ${label}`,
         heading: "New sign-in to your account",

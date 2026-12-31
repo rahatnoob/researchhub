@@ -24,8 +24,8 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
         {digest && <p className="mt-2 font-mono text-xs text-slate-500">Error code: {digest}</p>}
         <div className="mt-6 flex justify-center gap-3">
           <Button onClick={() => retry()}>Try again</Button>
-          <Link href="/dashboard" className="inline-flex items-center rounded-md px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50">
-            Go to dashboard
+          <Link href="/" className="inline-flex items-center rounded-md px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50">
+            Go to home
           </Link>
         </div>
       </Card>

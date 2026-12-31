@@ -3,19 +3,19 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { column, dbQuery, expect, getGroupId, getId, login, resetDb, switchUser, test } from "./helpers";
+import { WORKER_UPLOADS_DIR, column, dbQuery, expect, getGroupId, getId, login, resetDb, switchUser, test } from "./helpers";
 
 const PROJECT = "IoT Intrusion Detection with Federated Learning"; // Network Security Lab (kamal)
 const REVIEW_TASK = "Preprocess CIC-IoT-2023 dataset"; // arif's, 2 of 3 checklist items done
 const TODO_A = "Train centralised CNN baseline"; // arif's, To do, position 0
 const TODO_B = "Draft methodology section"; // arif's, To do, position 1
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 async function openTask(page: Page, title: string) {
-  await page.goto(`/tasks/${await getId("tasks", "title", title)}`);
+  await page.goto(`/t/default/tasks/${await getId("tasks", "title", title)}`);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
@@ -25,7 +25,7 @@ const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000
 test.describe("timeline", () => {
   test("the project timeline shows task bars, milestones and today; bars open the task", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/projects/${await getId("projects", "title", PROJECT)}`);
+    await page.goto(`/t/default/projects/${await getId("projects", "title", PROJECT)}`);
     await page.getByRole("navigation", { name: "Project views" }).getByRole("link", { name: "Timeline" }).click();
     const timeline = page.getByRole("region", { name: "Project timeline" });
     await expect(timeline.getByRole("link", { name: new RegExp(`^${REVIEW_TASK}: .* to .*, In review`) })).toBeVisible();
@@ -48,7 +48,7 @@ test.describe("timeline", () => {
   test("the timeline scrolls inside its own box on a phone", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, "kamal@lab.test");
-    await page.goto(`/projects/${await getId("projects", "title", PROJECT)}?view=timeline`);
+    await page.goto(`/t/default/projects/${await getId("projects", "title", PROJECT)}?view=timeline`);
     await expect(page.getByRole("region", { name: "Project timeline" })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
@@ -56,7 +56,7 @@ test.describe("timeline", () => {
 
   test("the group page shows projects as bars with their milestones", async ({ page }) => {
     await login(page, "tanvir@lab.test");
-    await page.goto(`/groups/${await getGroupId("Network Security Lab")}`);
+    await page.goto(`/t/default/groups/${await getGroupId("Network Security Lab")}`);
     const timeline = page.getByRole("region", { name: "Group timeline" });
     await expect(timeline.getByRole("link", { name: new RegExp(`^${PROJECT}:`) })).toBeVisible();
     await expect(timeline.getByRole("img", { name: /^Milestone Paper draft/ })).toBeVisible();
@@ -86,7 +86,7 @@ test.describe("reports", () => {
   test("the supervisor sees the group report; members are refused", async ({ page }) => {
     const groupId = await getGroupId("Network Security Lab");
     await login(page, "kamal@lab.test");
-    await page.goto(`/groups/${groupId}`);
+    await page.goto(`/t/default/groups/${groupId}`);
     await page.getByRole("link", { name: "Report", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Report: Network Security Lab" })).toBeVisible();
     const summary = page.getByRole("list", { name: "Summary" });
@@ -99,9 +99,9 @@ test.describe("reports", () => {
     await expect(page).toHaveURL(/from=2020-01-01/);
 
     await switchUser(page, "arif@lab.test");
-    await page.goto(`/groups/${groupId}/report`);
+    await page.goto(`/t/default/groups/${groupId}/report`);
     await expect(page).toHaveURL(/\/forbidden$/);
-    await page.goto(`/groups/${groupId}`);
+    await page.goto(`/t/default/groups/${groupId}`);
     await expect(page.getByRole("link", { name: "Report", exact: true })).toHaveCount(0);
   });
 
@@ -111,7 +111,7 @@ test.describe("reports", () => {
     await dbQuery("update users set name = ? where id = 'user-tanvir'", ["তানভীর আহমেদ"]);
     await login(page, "kamal@lab.test");
 
-    const res = await page.request.get(`/api/reports/${groupId}/tasks`);
+    const res = await page.request.get(`/api/t/default/reports/${groupId}/tasks`);
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toContain("text/csv");
     expect(res.headers()["content-disposition"]).toContain("attachment");
@@ -125,32 +125,32 @@ test.describe("reports", () => {
     expect(csv).not.toContain("Scrape 5,000 news articles"); // another group's task
     expect(csv).toContain("তানভীর আহমেদ");
 
-    const members = await (await page.request.get(`/api/reports/${groupId}/members`)).text();
+    const members = await (await page.request.get(`/api/t/default/reports/${groupId}/members`)).text();
     expect(members).toContain("arif@lab.test");
     expect(members).not.toContain("sadia@lab.test");
-    expect((await page.request.get(`/api/reports/${groupId}/submissions`)).status()).toBe(200);
-    expect((await page.request.get(`/api/reports/all/tasks`)).status()).toBe(403); // department: admins only
-    expect((await page.request.get(`/api/reports/${groupId}/passwords`)).status()).toBe(404);
+    expect((await page.request.get(`/api/t/default/reports/${groupId}/submissions`)).status()).toBe(200);
+    expect((await page.request.get(`/api/t/default/reports/all/tasks`)).status()).toBe(403); // department: admins only
+    expect((await page.request.get(`/api/t/default/reports/${groupId}/passwords`)).status()).toBe(404);
 
     await switchUser(page, "arif@lab.test");
-    expect((await page.request.get(`/api/reports/${groupId}/tasks`)).status()).toBe(403);
+    expect((await page.request.get(`/api/t/default/reports/${groupId}/tasks`)).status()).toBe(403);
     await switchUser(page, "nusrat@lab.test");
-    expect((await page.request.get(`/api/reports/${groupId}/members`)).status()).toBe(403);
+    expect((await page.request.get(`/api/t/default/reports/${groupId}/members`)).status()).toBe(403);
     await page.context().clearCookies();
-    expect((await page.request.get(`/api/reports/${groupId}/tasks`)).status()).toBe(401);
+    expect((await page.request.get(`/api/t/default/reports/${groupId}/tasks`)).status()).toBe(401);
   });
 
   test("the admin sees the department report", async ({ page }) => {
     await login(page, "admin@lab.test");
     await page.getByRole("link", { name: "Reports" }).click();
-    await expect(page.getByRole("heading", { name: "Department report" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Workspace report" })).toBeVisible();
     await expect(page.getByRole("list", { name: "Summary" }).getByRole("listitem", { name: /^Projects: [3-9]/ })).toBeVisible();
-    const csv = await (await page.request.get("/api/reports/all/tasks")).text();
+    const csv = await (await page.request.get("/api/t/default/reports/all/tasks")).text();
     expect(csv).toContain("Scrape 5,000 news articles");
     expect(csv).toContain(TODO_A);
-    await page.goto("/dashboard");
+    await page.goto("/t/default/dashboard");
     await switchUser(page, "kamal@lab.test");
-    await page.goto("/admin/reports");
+    await page.goto("/t/default/admin/reports");
     await expect(page).toHaveURL(/\/forbidden$/);
   });
 });
@@ -179,7 +179,7 @@ test.describe("checklists", () => {
     await expect(page.getByRole("heading", { name: "Checklist (2/3)" })).toBeVisible();
 
     // The kanban card shows it
-    await page.goto(`/projects/${await getId("projects", "title", PROJECT)}`);
+    await page.goto(`/t/default/projects/${await getId("projects", "title", PROJECT)}`);
     await expect(column(page, "In review").getByLabel("Checklist 2 of 3 done")).toBeVisible();
   });
 
@@ -232,7 +232,7 @@ test.describe("attachments", () => {
 
     const [png] = await dbQuery("select id, content_type, file_path from task_attachments where file_name = 'chart.png'");
     expect(png.content_type).toBe("image/png");
-    const res = await page.request.get(`/api/attachments/${png.id}`);
+    const res = await page.request.get(`/api/t/default/attachments/${png.id}`);
     expect(res.status()).toBe(200);
     expect(res.headers()["content-disposition"]).toMatch(/^attachment; filename="chart.png"/);
     expect(res.headers()["x-content-type-options"]).toBe("nosniff");
@@ -241,9 +241,9 @@ test.describe("attachments", () => {
 
     // Outsiders: 403; logged out: 401
     await switchUser(page, "sadia@lab.test");
-    expect((await page.request.get(`/api/attachments/${png.id}`)).status()).toBe(403);
+    expect((await page.request.get(`/api/t/default/attachments/${png.id}`)).status()).toBe(403);
     await page.context().clearCookies();
-    expect((await page.request.get(`/api/attachments/${png.id}`)).status()).toBe(401);
+    expect((await page.request.get(`/api/t/default/attachments/${png.id}`)).status()).toBe(401);
   });
 
   test("only the uploader or a manager deletes; deleting the task deletes its files", async ({ page }) => {
@@ -254,7 +254,7 @@ test.describe("attachments", () => {
     const item = page.getByRole("list", { name: "Attached files" }).getByRole("listitem", { name: "chart.png" });
     await expect(item).toBeVisible();
     const [row] = await dbQuery("select file_path from task_attachments where file_name = 'chart.png'");
-    const onDisk = path.join("test-uploads", String(row.file_path));
+    const onDisk = path.join(WORKER_UPLOADS_DIR, String(row.file_path));
     expect(existsSync(onDisk)).toBe(true);
 
     // Tanvir (group member, not the uploader) sees no Delete, and the server refuses it
@@ -271,7 +271,7 @@ test.describe("attachments", () => {
     await openTask(page, REVIEW_TASK);
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Delete task" }).click();
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/t\/default\/projects\//);
     expect(await dbQuery("select * from task_attachments")).toHaveLength(0);
     expect(existsSync(onDisk)).toBe(false);
   });
@@ -286,7 +286,7 @@ test.describe("reordering cards", () => {
   test("Move up / Move down reorders a column and persists", async ({ page }) => {
     expect(await todoOrder()).toEqual([TODO_A, TODO_B]);
     await login(page, "arif@lab.test");
-    await page.goto(`/projects/${await getId("projects", "title", PROJECT)}`);
+    await page.goto(`/t/default/projects/${await getId("projects", "title", PROJECT)}`);
     const todo = column(page, "To do");
     await todo.getByLabel(`Move "${TODO_A}" to`).selectOption("down");
     await expect(todo.locator("[data-task-card]").first()).toHaveAttribute("data-task-card", TODO_B);
@@ -297,7 +297,7 @@ test.describe("reordering cards", () => {
 
   test("dragging a card onto another in the same column puts it there", async ({ page }) => {
     await login(page, "kamal@lab.test");
-    await page.goto(`/projects/${await getId("projects", "title", PROJECT)}`);
+    await page.goto(`/t/default/projects/${await getId("projects", "title", PROJECT)}`);
     const todo = column(page, "To do");
     await todo.locator(`[data-task-card="${TODO_B}"]`).dragTo(todo.locator(`[data-task-card="${TODO_A}"]`));
     await expect.poll(todoOrder).toEqual([TODO_B, TODO_A]);
@@ -305,7 +305,7 @@ test.describe("reordering cards", () => {
 
   test("someone who can't move the task can't reorder it (server refusal)", async ({ page }) => {
     await login(page, "arif@lab.test");
-    await page.goto(`/projects/${await getId("projects", "title", PROJECT)}`);
+    await page.goto(`/t/default/projects/${await getId("projects", "title", PROJECT)}`);
     await switchUser(page, "tanvir@lab.test");
     await column(page, "To do").getByLabel(`Move "${TODO_A}" to`).selectOption("down");
     await expect(page.getByText("Only the assignee or the supervisor can move this task.")).toBeVisible();

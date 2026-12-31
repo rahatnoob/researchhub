@@ -16,9 +16,9 @@
 
 import "server-only";
 import { after } from "next/server";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, type DbOrTx } from "@/db";
-import { notifications, users } from "@/db/schema";
+import { notifications, tenantMemberships, users } from "@/db/schema";
 import { renderEmail, sendEmail } from "./email";
 import { wantsEmail, wantsPush, type NotifyKind } from "./notify-prefs";
 import { sendPush } from "./push";
@@ -27,26 +27,57 @@ import { unsubscribePath } from "./unsubscribe";
 
 export async function notify(
   {
+    tenantId,
+    tenantName,
     userIds,
     message,
     link,
     actorId,
     kind,
-  }: { userIds: (string | null | undefined)[]; message: string; link?: string; actorId: string; kind?: NotifyKind },
+  }: {
+    tenantId?: string | null;
+    tenantName?: string;
+    userIds: (string | null | undefined)[];
+    message: string;
+    link?: string;
+    actorId: string;
+    kind?: NotifyKind;
+  },
   tx: DbOrTx = db,
 ) {
   const recipients = [...new Set(userIds)].filter((id): id is string => !!id && id !== actorId);
   if (recipients.length === 0) return;
-  await tx.insert(notifications).values(recipients.map((userId) => ({ userId, message, link: link ?? null })));
-  after(() => deliver(recipients, message, link ?? "/notifications", kind));
+  await tx
+    .insert(notifications)
+    .values(recipients.map((userId) => ({ tenantId: tenantId ?? null, userId, message, link: link ?? null })));
+  after(() => deliver(recipients, message, link ?? "/", kind, tenantId ?? null, tenantName));
 }
 
-async function deliver(recipients: string[], message: string, link: string, kind?: NotifyKind) {
+async function deliver(
+  recipients: string[],
+  message: string,
+  link: string,
+  kind?: NotifyKind,
+  tenantId?: string | null,
+  tenantName?: string,
+) {
   try {
-    const people = await db
-      .select({ id: users.id, email: users.email, prefs: users.notifyPrefs, disabled: users.disabled })
-      .from(users)
-      .where(inArray(users.id, recipients));
+    const people = await (tenantId
+      ? db
+          .select({ id: users.id, email: users.email, prefs: users.notifyPrefs, disabled: users.disabled })
+          .from(users)
+          .innerJoin(tenantMemberships, eq(tenantMemberships.userId, users.id))
+          .where(
+            and(
+              inArray(users.id, recipients),
+              eq(tenantMemberships.tenantId, tenantId),
+              eq(tenantMemberships.disabled, false),
+            ),
+          )
+      : db
+          .select({ id: users.id, email: users.email, prefs: users.notifyPrefs, disabled: users.disabled })
+          .from(users)
+          .where(inArray(users.id, recipients)));
     const active = people.filter((p) => !p.disabled);
 
     const pushTo = active.filter((p) => wantsPush(p.prefs, kind)).map((p) => p.id);
@@ -54,7 +85,7 @@ async function deliver(recipients: string[], message: string, link: string, kind
 
     for (const person of active.filter((p) => wantsEmail(p.prefs, kind))) {
       // Over 20 instant emails this hour? Skip: it shows in the digest instead
-      const limit = await rateLimit("instantEmail", person.id, person.id, { quiet: true });
+      const limit = await rateLimit("instantEmail", person.id, person.id, { quiet: true, tenantId });
       if (!limit.ok) continue;
       await sendEmail(
         await renderEmail({
@@ -65,6 +96,7 @@ async function deliver(recipients: string[], message: string, link: string, kind
           button: { label: "Open", path: link },
           footer: "You get these emails because of your notification settings.",
           unsubscribePath: unsubscribePath(person.id, kind!),
+          tenantName,
         }),
       );
     }

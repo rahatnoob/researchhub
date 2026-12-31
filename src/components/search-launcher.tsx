@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 const CommandPalette = dynamic(() => import("./command-palette"), { ssr: false });
 
-export function SearchLauncher() {
+export function SearchLauncher({ tenantSlug }: { tenantSlug: string }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export function SearchLauncher() {
         <span className="flex-1 text-left">Search</span>
         <kbd className="hidden rounded border border-slate-200 px-1.5 text-xs font-sans text-slate-400 sm:inline">Ctrl K</kbd>
       </button>
-      {open && <CommandPalette onClose={() => setOpen(false)} />}
+      {open && <CommandPalette tenantSlug={tenantSlug} onClose={() => setOpen(false)} />}
     </>
   );
 }

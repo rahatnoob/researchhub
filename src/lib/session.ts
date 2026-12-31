@@ -112,7 +112,7 @@ export async function getPendingLogin(): Promise<PendingLogin | null> {
     const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"] });
     // `purpose` stops a session cookie being used as a pending cookie and vice versa
     if (payload.purpose !== "pending-2fa" || typeof payload.userId !== "string" || typeof payload.pid !== "string") return null;
-    return { userId: payload.userId, pid: payload.pid, next: typeof payload.next === "string" ? payload.next : "/dashboard" };
+    return { userId: payload.userId, pid: payload.pid, next: typeof payload.next === "string" ? payload.next : "/" };
   } catch {
     return null;
   }

@@ -1,11 +1,23 @@
-// The lab's logo and name (from the admin settings), used in the sidebar
-// and on the login/register pages. Without an uploaded logo, the
-// built-in book icon is shown in the accent colour.
-import { getSettings, logoUrl } from "@/lib/settings";
+// Logo and name for either a specific tenant workspace or the global
+// ResearchHub platform brand. Pure server/shared component (no DB query).
+import type { Tenant } from "@/db/schema";
+import { tenantLogoUrl } from "@/lib/settings";
 
-export async function Logo({ withText = false, withDescription = false }: { withText?: boolean; withDescription?: boolean }) {
-  const settings = await getSettings();
-  const logo = logoUrl(settings);
+type TenantBrand = Pick<Tenant, "slug" | "name" | "description" | "logoKey">;
+
+export function Logo({
+  tenant,
+  withText = false,
+  withDescription = false,
+}: {
+  tenant?: TenantBrand | null;
+  withText?: boolean;
+  withDescription?: boolean;
+}) {
+  const name = tenant?.name ?? "ResearchHub";
+  const description = tenant?.description ?? null;
+  const logo = tenant ? tenantLogoUrl(tenant) : null;
+
   return (
     <span className="flex min-w-0 items-center gap-2">
       {logo ? (
@@ -23,10 +35,10 @@ export async function Logo({ withText = false, withDescription = false }: { with
       {withText && (
         <span className="min-w-0">
           <span data-testid="lab-name" className="block truncate text-lg leading-tight font-semibold text-slate-900">
-            {settings.labName}
+            {name}
           </span>
-          {withDescription && settings.labDescription && (
-            <span className="block truncate text-xs text-slate-500">{settings.labDescription}</span>
+          {withDescription && description && (
+            <span className="block truncate text-xs text-slate-500">{description}</span>
           )}
         </span>
       )}

@@ -1,0 +1,30 @@
+name = "researchhub-webdav"
+main = "index.ts"
+compatibility_date = "2026-04-01"
+compatibility_flags = ["fetch_redirect_error"]
+
+# Set RESEARCHHUB_ORIGIN to the staging or production ResearchHub HTTPS origin.
+# Configure WEBDAV_INTERNAL_SECRET with wrangler secret put.
+
+# Use --env staging for any pilot deployment. Set its origin and secret
+# separately from any production Worker, using only staging service values.
+[env.staging]
+name = "researchhub-webdav-staging"
+workers_dev = true
+
+# Target the region used by the staging Vercel function.
+[env.staging.placement]
+mode = "targeted"
+region = "aws:us-east-1"
+
+[env.production]
+name = "researchhub-webdav"
+workers_dev = true
+preview_urls = false
+
+[env.production.vars]
+RESEARCHHUB_ORIGIN = "https://researchhub-two-chi.vercel.app"
+
+[env.production.placement]
+mode = "targeted"
+region = "aws:us-east-1"

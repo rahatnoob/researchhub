@@ -1,11 +1,6 @@
 // =============================================================
 // ACTIVITY LOG — the one place that records "who did what".
-//
-//   await logActivity({ actorId, action: "moved task \"X\" to Done",
-//     entityType: "task", entityId: task.id, groupId, projectId });
-//
-// groupId / projectId let the group page and project page show
-// their own feeds. Pass `tx` to make it part of a db.transaction.
+// Always scoped to a tenantId. Pass `tx` to include in a transaction.
 // =============================================================
 
 import "server-only";
@@ -14,6 +9,7 @@ import { activityLogs } from "@/db/schema";
 
 export async function logActivity(
   entry: {
+    tenantId: string;
     actorId: string;
     action: string;
     entityType: string;
@@ -23,5 +19,9 @@ export async function logActivity(
   },
   tx: DbOrTx = db,
 ) {
-  await tx.insert(activityLogs).values({ ...entry, groupId: entry.groupId ?? null, projectId: entry.projectId ?? null });
+  await tx.insert(activityLogs).values({
+    ...entry,
+    groupId: entry.groupId ?? null,
+    projectId: entry.projectId ?? null,
+  });
 }

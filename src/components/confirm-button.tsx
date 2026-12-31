@@ -17,7 +17,11 @@ export function ConfirmButton({ message, onClick, disabled, ...props }: Props) {
       disabled={pending || disabled}
       aria-busy={pending}
       onClick={(e) => {
-        // Cancel = stop the form from submitting
+        const form = e.currentTarget.form;
+        if (form && !form.noValidate && !e.currentTarget.formNoValidate && !form.reportValidity()) {
+          e.preventDefault();
+          return;
+        }
         if (!window.confirm(message)) e.preventDefault();
         else onClick?.(e);
       }}

@@ -12,8 +12,8 @@ export default function NotFound() {
         <p className="text-sm font-medium text-indigo-600">404 · Not found</p>
         <h1 className="mt-2 text-xl font-semibold text-slate-900">We couldn&apos;t find that page</h1>
         <p className="mt-2 text-sm text-slate-600">The address may be mistyped, or the page was removed.</p>
-        <Link href="/dashboard" className="mt-6 inline-block text-sm font-medium text-indigo-600 hover:text-indigo-700">
-          ← Back to dashboard
+        <Link href="/" className="mt-6 inline-block text-sm font-medium text-indigo-600 hover:text-indigo-700">
+          ← Back to home
         </Link>
       </Card>
     </main>

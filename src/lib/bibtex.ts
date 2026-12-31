@@ -30,6 +30,7 @@ export type ParsedReference = {
   pages: string | null;
   doi: string | null;
   url: string | null;
+  abstract?: string | null;
   bibtexRaw: string;
 };
 
@@ -274,8 +275,9 @@ export function parseBibtex(text: string): { ok: true; entries: ParsedReference[
       venue: field("journal") ?? field("booktitle") ?? field("publisher") ?? field("school") ?? field("institution"),
       volume: field("volume", 50),
       pages: field("pages", 50),
-      doi: normalizeDoi(tags.doi),
+      doi: normalizeDoi(tags.doi ? latexToText(tags.doi) : null),
       url: url && /^https?:\/\//i.test(url) ? url : null,
+      abstract: field("abstract", 5000),
       bibtexRaw: `@${e.entryType}{${e.citationKey},\n${Object.entries(e.entryTags ?? {})
         .map(([k, v]) => `  ${k} = {${v}}`)
         .join(",\n")}\n}`.slice(0, 20_000),
@@ -284,14 +286,25 @@ export function parseBibtex(text: string): { ok: true; entries: ParsedReference[
   return { ok: true, entries };
 }
 
-type ExportRef = Pick<ParsedReference, "citationKey" | "entryType" | "title" | "authors" | "year" | "venue" | "volume" | "pages" | "doi" | "url">;
+type ExportRef = Pick<ParsedReference, "citationKey" | "entryType" | "title" | "authors" | "year" | "venue" | "volume" | "pages" | "doi" | "url"> & {
+  abstract?: string | null;
+};
 
 export function toBibtexFile(refs: ExportRef[]) {
+  const usedKeys = new Set<string>();
   return (
     refs
       .map((r) => {
+        const baseKey = cleanCitationKey(r.citationKey) || "ref";
+        let key = baseKey;
+        let suffix = 2;
+        while (usedKeys.has(key.toLowerCase())) {
+          key = `${baseKey}_${suffix++}`;
+        }
+        usedKeys.add(key.toLowerCase());
+
         const venueField = r.entryType === "article" ? "journal" : r.entryType === "inproceedings" || r.entryType === "incollection" ? "booktitle" : "publisher";
-        const fields: [string, string | number | null][] = [
+        const fields: [string, string | number | null | undefined][] = [
           ["title", r.title],
           ["author", r.authors],
           [venueField, r.venue],
@@ -300,12 +313,16 @@ export function toBibtexFile(refs: ExportRef[]) {
           ["pages", r.pages],
           ["doi", r.doi],
           ["url", r.url],
+          ["abstract", r.abstract],
         ];
         const body = fields
-          .filter(([, v]) => v !== null && v !== "")
-          .map(([k, v]) => `  ${k} = {${k === "url" || k === "doi" ? String(v).replace(/[{}\\]/g, "") : escapeBibtex(String(v))}}`)
+          .filter(([, v]) => v !== null && v !== undefined && v !== "")
+          .map(
+            ([k, v]) =>
+              `  ${k} = {${k === "url" || k === "doi" ? String(v).replace(/[\r\n{}\\]/g, "") : escapeBibtex(String(v))}}`,
+          )
           .join(",\n");
-        return `@${r.entryType}{${cleanCitationKey(r.citationKey) || "ref"},\n${body}\n}`;
+        return `@${r.entryType}{${key},\n${body}\n}`;
       })
       .join("\n\n") + "\n"
   );

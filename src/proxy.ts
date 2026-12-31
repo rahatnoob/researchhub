@@ -18,8 +18,8 @@ import { SESSION_COOKIE, decrypt } from "@/lib/session";
 
 // Logged-out pages. A logged-in visitor is sent from these to /dashboard.
 const PUBLIC_PAGES = ["/login", "/register", "/forgot-password"];
-// Pages that work logged in OR out: links from emails, and step 2 of logging in
-const OPEN_PREFIXES = ["/login/two-step", "/verify-email/", "/reset-password/", "/unsubscribe/"];
+// Pages that work logged in OR out: links from emails, join links, and step 2 of logging in
+const OPEN_PREFIXES = ["/login/two-step", "/verify-email/", "/reset-password/", "/unsubscribe/", "/join/"];
 
 function contentSecurityPolicy(nonce: string, req: NextRequest) {
   const isDev = process.env.NODE_ENV === "development";
@@ -43,8 +43,8 @@ function contentSecurityPolicy(nonce: string, req: NextRequest) {
     "worker-src 'self'",
     "manifest-src 'self'",
     `connect-src 'self'${blobUpload}`,
-    // Cloudflare Turnstile (bot check) draws its widget in a frame from this address
-    ...(turnstile ? ["frame-src https://challenges.cloudflare.com"] : []),
+    // Allow same-origin + ephemeral blob: PDF previews (and Cloudflare Turnstile when enabled)
+    `frame-src 'self' blob:${turnstile ? " https://challenges.cloudflare.com" : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -58,7 +58,7 @@ function contentSecurityPolicy(nonce: string, req: NextRequest) {
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const isPublic = PUBLIC_PAGES.includes(path);
-  const isOpen = OPEN_PREFIXES.some((prefix) => path.startsWith(prefix));
+  const isOpen = path === "/privacy" || OPEN_PREFIXES.some((prefix) => path.startsWith(prefix));
   const session = await decrypt(req.cookies.get(SESSION_COOKIE)?.value);
 
   if (!isPublic && !isOpen && !session) {
@@ -68,7 +68,7 @@ export async function proxy(req: NextRequest) {
   }
 
   if (isPublic && session) {
-    return NextResponse.redirect(new URL("/dashboard", req.nextUrl));
+    return NextResponse.redirect(new URL("/", req.nextUrl));
   }
 
   // 128 random bits, base64-encoded
@@ -80,6 +80,7 @@ export async function proxy(req: NextRequest) {
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("x-pathname", path);
+  requestHeaders.set("x-search", req.nextUrl.search);
   requestHeaders.set("Content-Security-Policy", csp);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });

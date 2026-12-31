@@ -1,0 +1,1 @@
+ALTER TABLE `zotero_files` ADD `personal_library` integer DEFAULT false NOT NULL;

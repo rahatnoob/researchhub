@@ -7,9 +7,11 @@
 import { execSync } from "node:child_process";
 import type { Browser, Page } from "@playwright/test";
 import { demoLoginsEnabled } from "../../src/lib/demo";
-import { PASSWORD, dbQuery, expect, getId, login, resetDb, switchUser, test, userId, watchForErrors } from "./helpers";
+import { PASSWORD, WORKER_HOST, WORKER_ORIGIN, dbQuery, expect, getId, login, resetDb, switchUser, test, userId, watchForErrors } from "./helpers";
 
-test.beforeEach(() => resetDb());
+test.beforeEach(async () => {
+  await resetDb();
+});
 
 // Fill in the login form with any password, without expecting success
 async function tryLogin(page: Page, email: string, password: string) {
@@ -26,7 +28,7 @@ function loginError(page: Page) {
 
 // A second, separate browser ("another device"), logged in as `email` (or not logged in)
 async function otherDevice(browser: Browser, email: string | null, errors: string[]) {
-  const context = await browser.newContext({ baseURL: "http://localhost:3100" });
+  const context = await browser.newContext({ baseURL: WORKER_ORIGIN });
   await watchForErrors(context, errors);
   const page = await context.newPage();
   if (email) await login(page, email);
@@ -111,14 +113,14 @@ test.describe("disabling accounts", () => {
     const tanvir = await otherDevice(browser, "tanvir@lab.test", browserErrors);
 
     await login(page, "admin@lab.test");
-    await page.goto("/admin/users");
+    await page.goto("/platform/users");
     page.on("dialog", (d) => d.accept());
-    const row = page.getByRole("row", { name: "Tanvir Ahmed" });
+    const row = page.getByRole("row", { name: /Tanvir Ahmed/ });
     await row.getByRole("button", { name: "Disable" }).click();
     await expect(row.getByText("Disabled", { exact: true })).toBeVisible();
 
     // Tanvir's open session ends on his very next request
-    await tanvir.page.goto("/projects");
+    await tanvir.page.goto("/t/default/projects");
     await expect(tanvir.page).toHaveURL(/\/login/);
     await tryLogin(tanvir.page, "tanvir@lab.test", PASSWORD);
     await expect(loginError(tanvir.page)).toHaveText("This account has been disabled. Please contact your lab admin.");
@@ -131,13 +133,13 @@ test.describe("disabling accounts", () => {
 
   test("admins can't disable themselves, and a researcher's forced disable is refused", async ({ page }) => {
     await login(page, "admin@lab.test");
-    await page.goto("/admin/users");
-    await expect(page.getByRole("row", { name: "Lab Admin" }).getByRole("button", { name: "Disable" })).toHaveCount(0);
+    await page.goto("/platform/users");
+    await expect(page.getByRole("row", { name: /Lab Admin/ }).getByRole("button", { name: "Disable" })).toHaveCount(0);
 
     // arif submits the admin's Disable form for mim: the server says no
     await switchUser(page, "arif@lab.test");
     page.on("dialog", (d) => d.accept());
-    await page.getByRole("row", { name: "Mim Akter" }).getByRole("button", { name: "Disable" }).click();
+    await page.getByRole("row", { name: /Mim Akter/ }).getByRole("button", { name: "Disable" }).click();
     await expect(page).toHaveURL(/\/forbidden$/);
     expect(await dbQuery("select disabled from users where id = ?", [userId("mim")])).toEqual([{ disabled: 0 }]);
     // ...and the refusal is in the security log
@@ -174,14 +176,14 @@ test.describe("my account", () => {
     await expect(page.getByText("Password changed. Other devices have been logged out.")).toBeVisible();
 
     // This browser stays logged in; the new password works and the old one doesn't
-    await page.goto("/dashboard");
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto("/t/default/dashboard");
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
     await page.getByRole("button", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await tryLogin(page, "arif@lab.test", PASSWORD);
     await expect(loginError(page)).toHaveText("Invalid email or password.");
     await tryLogin(page, "arif@lab.test", "brand-new-pass42");
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
   });
 
   test("editing the profile updates the sidebar", async ({ page }) => {
@@ -190,6 +192,7 @@ test.describe("my account", () => {
     await page.getByLabel("Full name").fill("Sadia Islam Rimi");
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(page.getByText("Profile saved")).toBeVisible();
+    await page.goto("/t/default/dashboard");
     await expect(page.getByRole("link", { name: "My account (Sadia Islam Rimi)" }).first()).toBeAttached();
   });
 
@@ -200,27 +203,27 @@ test.describe("my account", () => {
     await page.getByRole("button", { name: "Log out of all devices" }).click();
     await expect(page.getByText("All other devices have been logged out.")).toBeVisible();
 
-    await laptop.page.goto("/projects");
+    await laptop.page.goto("/t/default/projects");
     await expect(laptop.page).toHaveURL(/\/login/);
     // ...while this browser is still logged in
-    await page.goto("/projects");
-    await expect(page).toHaveURL(/\/projects$/);
+    await page.goto("/t/default/projects");
+    await expect(page).toHaveURL(/\/t\/default\/projects$/);
     await laptop.context.close();
   });
 });
 
-test.describe("admin password reset", () => {
+test.describe("platform admin password reset", () => {
   test("the temporary password is shown once and forces a password change", async ({ page, browser, browserErrors }) => {
     await login(page, "admin@lab.test");
-    await page.goto("/admin/users");
+    await page.goto("/platform/users");
     page.on("dialog", (d) => d.accept());
-    await page.getByRole("row", { name: "Mim Akter" }).getByRole("button", { name: "Reset password" }).click();
+    await page.getByRole("row", { name: /Mim Akter/ }).getByRole("button", { name: "Reset password" }).click();
     const temp = (await page.getByTestId("temp-password").textContent())!.trim();
     expect(temp).toMatch(/^[A-Za-z0-9-]{18,}$/);
     // Shown once: a reload doesn't show it again
     await page.reload();
     await expect(page.getByTestId("temp-password")).toHaveCount(0);
-    await expect(page.getByRole("row", { name: "Mim Akter" }).getByText("Must change password")).toBeVisible();
+    await expect(page.getByRole("row", { name: /Mim Akter/ }).getByText("Must change password")).toBeVisible();
 
     const mim = await otherDevice(browser, null, browserErrors); // a fresh browser for mim
     await tryLogin(mim.page, "mim@lab.test", PASSWORD);
@@ -230,7 +233,7 @@ test.describe("admin password reset", () => {
     await expect(mim.page.getByText("An admin reset your password")).toBeVisible();
 
     // Every other page sends her back to /account
-    await mim.page.goto("/projects");
+    await mim.page.goto("/t/default/projects");
     await expect(mim.page).toHaveURL(/\/account$/);
 
     await mim.page.getByLabel("Current password").first().fill(temp);
@@ -238,8 +241,8 @@ test.describe("admin password reset", () => {
     await mim.page.getByLabel("Confirm new password").fill("mims-own-pass99");
     await mim.page.getByRole("button", { name: "Change password" }).click();
     await expect(mim.page.getByText("Password changed.")).toBeVisible();
-    await mim.page.goto("/projects");
-    await expect(mim.page).toHaveURL(/\/projects$/);
+    await mim.page.goto("/t/default/projects");
+    await expect(mim.page).toHaveURL(/\/t\/default\/projects$/);
     await mim.context.close();
   });
 });
@@ -249,7 +252,7 @@ test.describe("rate limits", () => {
     // The test server allows 6 comments per 10 minutes (RATE_LIMIT_COMMENT in playwright.config.ts)
     const taskId = await getId("tasks", "title", "Train centralised CNN baseline");
     await login(page, "arif@lab.test");
-    await page.goto(`/tasks/${taskId}`);
+    await page.goto(`/t/default/tasks/${taskId}`);
     for (let i = 1; i <= 6; i++) {
       await page.getByLabel("Add a comment").fill(`Progress note ${i}`);
       await page.getByRole("button", { name: "Post comment" }).click();
@@ -292,7 +295,7 @@ test.describe("security headers", () => {
     // The auto fixture in helpers.ts fails this test if the browser reports any
     await login(page, "kamal@lab.test");
     const projectId = await getId("projects", "title", "IoT Intrusion Detection with Federated Learning");
-    for (const path of ["/dashboard", "/projects", `/projects/${projectId}`, "/tasks", "/submissions", "/venues", "/groups", "/account", "/notifications"]) {
+    for (const path of ["/t/default/dashboard", "/t/default/projects", `/t/default/projects/${projectId}`, "/t/default/tasks", "/t/default/submissions", "/t/default/venues", "/t/default/groups", "/account", "/t/default/notifications"]) {
       await page.goto(path);
       await expect(page.locator("main h1").first()).toBeVisible();
     }
@@ -301,7 +304,7 @@ test.describe("security headers", () => {
   test("file downloads are attachments with a sandbox CSP", async ({ page }) => {
     await login(page, "tanvir@lab.test");
     const [version] = await dbQuery("select id from manuscript_versions where file_name = 'lightweight-ad-v2.pdf'");
-    const response = await page.request.get(`/api/files/${version.id}`);
+    const response = await page.request.get(`/api/t/default/files/${version.id}`);
     expect(response.status()).toBe(200);
     const headers = response.headers();
     expect(headers["content-disposition"]).toMatch(/^attachment;/);
@@ -310,7 +313,7 @@ test.describe("security headers", () => {
     expect(headers["content-type"]).toBe("application/pdf");
     // Refusals carry the same protective headers
     await switchUser(page, "mim@lab.test");
-    const refused = await page.request.get(`/api/files/${version.id}`);
+    const refused = await page.request.get(`/api/t/default/files/${version.id}`);
     expect(refused.status()).toBe(403);
     expect(refused.headers()["content-security-policy"]).toBe("sandbox");
   });
@@ -329,7 +332,7 @@ test.describe("security headers", () => {
       await page.getByLabel("Email").fill("arif@lab.test");
       await page.getByLabel("Password").fill(PASSWORD);
       await page.getByRole("button", { name: "Log in" }).click();
-      await expect(page).toHaveURL("http://localhost:3100/dashboard");
+      await expect(page).toHaveURL(`${WORKER_ORIGIN}/t/default/dashboard`);
       await page.getByRole("button", { name: "Log out" }).click();
       await expect(page).toHaveURL(/\/login$/);
     }
@@ -337,11 +340,11 @@ test.describe("security headers", () => {
 });
 
 test.describe("security log", () => {
-  test("/admin/security lists a failed login, and is admin-only", async ({ page }) => {
+  test("/platform/security lists a failed login, and is super-admin-only", async ({ page }) => {
     await tryLogin(page, "intruder@example.com", "guess-123456");
     await login(page, "admin@lab.test");
-    await page.getByRole("link", { name: "Security log" }).click();
-    await expect(page).toHaveTitle("Security log · ResearchHub");
+    await page.goto("/platform/security");
+    await expect(page).toHaveTitle("Platform security log · ResearchHub");
     const row = page.getByRole("row").filter({ hasText: "intruder@example.com" });
     await expect(row).toContainText("Failed login");
     await expect(row).toContainText("Unknown email");
@@ -352,19 +355,23 @@ test.describe("security log", () => {
     await expect(page.getByText("No security events of this type yet.")).toBeVisible();
 
     await switchUser(page, "kamal@lab.test");
-    await page.goto("/admin/security");
+    await page.goto("/platform/security");
+    await expect(page).toHaveURL(/\/forbidden$/);
+    await page.goto("/t/default/admin/security");
     await expect(page).toHaveURL(/\/forbidden$/);
   });
 
   test("role changes are logged", async ({ page }) => {
     await login(page, "admin@lab.test");
-    await page.goto("/admin/users");
-    const row = page.getByRole("row", { name: "Sadia Islam" });
+    await page.goto("/t/default/admin/users");
+    const row = page.getByRole("row", { name: /Sadia Islam/ });
     await row.getByLabel("Role for Sadia Islam").selectOption("supervisor");
     await row.getByRole("button", { name: "Save" }).click();
     await expect.poll(async () => dbQuery("select detail from security_events where type = 'role_changed'")).toEqual([
-      { detail: "Role changed from researcher to supervisor" },
+      { detail: "Role in default changed from researcher to supervisor" },
     ]);
+    await page.goto("/t/default/admin/security?type=role_changed");
+    await expect(page.getByRole("row").filter({ hasText: "Role in default changed from researcher to supervisor" })).toBeVisible();
   });
 });
 
@@ -383,8 +390,8 @@ test("the seed refuses a database URL that isn't a local file", () => {
 
 // ---------------- Security review fixes ----------------
 test.describe("security review", () => {
-  test.beforeEach(() => {
-    resetDb();
+  test.beforeEach(async () => {
+    await resetDb();
   });
 
   test("a ?next= with hidden characters can't send you to another site", async ({ page }) => {
@@ -395,23 +402,23 @@ test.describe("security review", () => {
       await page.getByLabel("Password").fill(PASSWORD);
       await page.getByRole("button", { name: "Log in" }).click();
       await page.waitForURL((url) => url.pathname !== "/login");
-      expect(new URL(page.url()).host, `next=${JSON.stringify(next)}`).toBe("localhost:3100");
+      expect(new URL(page.url()).host, `next=${JSON.stringify(next)}`).toBe(WORKER_HOST);
     }
   });
 
   test("live updates and search refuse someone who must change their password", async ({ page }) => {
     await login(page, "mim@lab.test");
-    expect((await page.request.get("/api/search?q=Bangla")).status()).toBe(200);
+    expect((await page.request.get("/api/t/default/search?q=Bangla")).status()).toBe(200);
     // As after an admin reset (the session stays valid, but must_change_password is set)
     await dbQuery("update users set must_change_password = 1 where id = ?", [userId("mim")]);
-    expect((await page.request.get("/api/search?q=Bangla")).status()).toBe(403);
-    expect((await page.request.get("/api/live?scopes=notifications")).status()).toBe(403);
+    expect((await page.request.get("/api/t/default/search?q=Bangla")).status()).toBe(403);
+    expect((await page.request.get("/api/t/default/live?scopes=notifications")).status()).toBe(403);
   });
 
   test("a server action posted to /account still needs the new password first", async ({ page }) => {
     // mim's seeded notification has an "open" form whose action marks it read
     await login(page, "mim@lab.test");
-    await page.goto("/notifications");
+    await page.goto("/t/default/notifications");
     const form = page.locator("form", { has: page.locator('input[name="notificationId"]') }).first();
     const fields = await form.evaluate((f: HTMLFormElement) => Object.fromEntries(new FormData(f).entries()) as Record<string, string>);
     const notificationId = fields.notificationId;
@@ -419,7 +426,7 @@ test.describe("security review", () => {
 
     await dbQuery("update users set must_change_password = 1 where id = ?", [userId("mim")]);
     // Post the same action to the /account address (the one page allowed during a forced change)
-    await page.request.post("/account", { multipart: fields, headers: { Origin: "http://localhost:3100" }, maxRedirects: 0 });
+    await page.request.post("/account", { multipart: fields, headers: { Origin: WORKER_ORIGIN }, maxRedirects: 0 });
     const [row] = await dbQuery("select read from notifications where id = ?", [notificationId]);
     expect(Number(row.read)).toBe(0);
   });
@@ -428,7 +435,7 @@ test.describe("security review", () => {
     const email = `race-${Date.now()}@example.org`;
     const pages = await Promise.all(
       [0, 1].map(async () => {
-        const context = await browser.newContext();
+        const context = await browser.newContext({ baseURL: WORKER_ORIGIN });
         const errors: string[] = [];
         await watchForErrors(context, errors);
         const page = await context.newPage();

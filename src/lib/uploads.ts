@@ -3,9 +3,17 @@
 
 export const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 
-// Every manuscript file of a submission lives in this folder
-export function uploadPrefix(submissionId: string) {
-  return `submissions/${submissionId}/`;
+// Multi-tenant namespaced storage prefixes
+export function tenantUploadPrefix(tenantId: string, submissionId: string) {
+  return `tenants/${tenantId}/submissions/${submissionId}/`;
+}
+
+export function tenantLogoPrefix(tenantId: string) {
+  return `tenants/${tenantId}/settings/`;
+}
+
+export function tenantStudyPdfPrefix(tenantId: string, reviewId: string) {
+  return `tenants/${tenantId}/reviews/${reviewId}/studies/`;
 }
 
 // "My Paper (final).PDF" → "my-paper-final", safe to use in a file name

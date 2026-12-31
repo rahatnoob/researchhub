@@ -6,6 +6,7 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import { daysUntil } from "@/lib/dates";
+import { REVIEW_PHASE_META, type ReviewPhase } from "@/lib/review-templates";
 
 // Joins CSS class names, skipping empty ones
 export function cn(...classes: (string | false | null | undefined)[]) {
@@ -21,7 +22,7 @@ export function Button({ variant = "primary", className, ...props }: ButtonProps
     primary: "bg-indigo-600 text-white hover:bg-indigo-700 disabled:bg-indigo-400",
     secondary: "border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50",
     ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-    danger: "bg-rose-600 text-white hover:bg-rose-700",
+    danger: "bg-[oklch(57.7%_0.245_27.325)] text-white hover:bg-[oklch(50.5%_0.213_27.518)] disabled:opacity-60",
   };
   return (
     <button
@@ -106,6 +107,38 @@ export function RoleBadge({ role }: { role: keyof typeof ROLE_STYLES }) {
       )}
     >
       {role}
+    </span>
+  );
+}
+
+// Discord-style custom role pill with colored dot and subtle tinted border/background.
+export function RolePill({
+  name,
+  color,
+  className,
+}: {
+  name: string;
+  color: string;
+  className?: string;
+}) {
+  const safeColor = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#6366f1";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium text-slate-800 whitespace-nowrap",
+        className,
+      )}
+      style={{
+        borderColor: `${safeColor}55`,
+        backgroundColor: `${safeColor}14`,
+      }}
+    >
+      <span
+        aria-hidden
+        className="size-2 shrink-0 rounded-full"
+        style={{ backgroundColor: safeColor }}
+      />
+      <span>{name}</span>
     </span>
   );
 }
@@ -230,6 +263,20 @@ export function ProjectStatusBadge({ status }: { status: keyof typeof PROJECT_ST
   return (
     <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", s.className)}>
       {s.label}
+    </span>
+  );
+}
+
+export function ReviewPhaseBadge({ phase }: { phase: ReviewPhase }) {
+  const meta = REVIEW_PHASE_META[phase];
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset",
+        meta.badgeClass,
+      )}
+    >
+      {meta.label}
     </span>
   );
 }

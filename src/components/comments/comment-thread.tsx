@@ -1,27 +1,24 @@
 // =============================================================
-// COMMENT THREAD — a reusable list of comments plus a form.
-//   <CommentThread target={{ taskId }} />
-//   <CommentThread target={{ submissionId }} />
-// A server component: it loads the comments itself and checks
-// that the user may see them before showing anything.
+// COMMENT THREAD — reusable list of comments plus a form, scoped
+// strictly to the active tenant context.
 // =============================================================
 
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { commentMentions, comments, users } from "@/db/schema";
+import { commentMentions, comments, tenantMemberships, users } from "@/db/schema";
 import { renderComment } from "@/lib/format";
-import { requireUser } from "@/lib/auth";
-import { getCommentTargetAccess, type CommentTarget } from "@/lib/comments";
+import { getTenantCommentTargetAccess, type CommentTarget } from "@/lib/comments";
 import { fullDateTime, relativeTime } from "@/lib/dates";
+import type { TenantContext } from "@/lib/tenant-core";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Card, EmptyState, RoleBadge } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { deleteComment } from "./actions";
 import { CommentForm } from "./comment-form";
+import { CommentBodyEditor } from "./edit-comment-form";
 
-export async function CommentThread({ target }: { target: CommentTarget }) {
-  const user = await requireUser();
-  const access = await getCommentTargetAccess(user, target);
+export async function CommentThread({ ctx, target }: { ctx: TenantContext; target: CommentTarget }) {
+  const access = await getTenantCommentTargetAccess(ctx, target);
   if (!access?.canView) return null;
 
   const rows = await db
@@ -31,14 +28,25 @@ export async function CommentThread({ target }: { target: CommentTarget }) {
       createdAt: comments.createdAt,
       authorId: comments.authorId,
       authorName: users.name,
-      authorRole: users.role,
+      authorRole: tenantMemberships.role,
     })
     .from(comments)
     .innerJoin(users, eq(comments.authorId, users.id))
-    .where("taskId" in target ? eq(comments.taskId, target.taskId) : eq(comments.submissionId, target.submissionId))
+    .leftJoin(
+      tenantMemberships,
+      and(eq(tenantMemberships.tenantId, ctx.tenant.id), eq(tenantMemberships.userId, comments.authorId)),
+    )
+    .where(
+      "taskId" in target
+        ? eq(comments.taskId, target.taskId)
+        : "submissionId" in target
+          ? eq(comments.submissionId, target.submissionId)
+          : "reviewId" in target
+            ? eq(comments.reviewId, target.reviewId)
+            : eq(comments.reviewStudyId, target.reviewStudyId),
+    )
     .orderBy(asc(comments.createdAt));
 
-  // Who was really mentioned in each comment (so only those names are highlighted)
   const mentionRows = rows.length
     ? await db
         .select({ commentId: commentMentions.commentId, name: users.name })
@@ -61,12 +69,13 @@ export async function CommentThread({ target }: { target: CommentTarget }) {
             <li key={c.id} className="py-3" aria-label={`Comment by ${c.authorName}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-slate-900">{c.authorName}</span>
-                <RoleBadge role={c.authorRole} />
+                {c.authorRole && <RoleBadge role={c.authorRole} />}
                 <time dateTime={c.createdAt.toISOString()} title={fullDateTime(c.createdAt)} className="text-xs text-slate-500">
                   {relativeTime(c.createdAt)}
                 </time>
-                {(c.authorId === user.id || access.canModerate) && (
+                {(c.authorId === ctx.user.id || access.canModerate) && (
                   <ActionForm action={deleteComment} success="Comment deleted" className="ml-auto">
+                    <input type="hidden" name="tenantSlug" value={ctx.tenant.slug} />
                     <input type="hidden" name="commentId" value={c.id} />
                     <ConfirmButton
                       variant="ghost"
@@ -78,14 +87,20 @@ export async function CommentThread({ target }: { target: CommentTarget }) {
                   </ActionForm>
                 )}
               </div>
-              {/* The safe renderer: bold, italic, code, lists, links and mentions, as React elements */}
-              <div className="mt-1 text-sm text-slate-700">{renderComment(c.body, mentionsFor(c.id))}</div>
+              <CommentBodyEditor
+                tenantSlug={ctx.tenant.slug}
+                commentId={c.id}
+                body={c.body}
+                canEdit={c.authorId === ctx.user.id}
+              >
+                <div className="mt-1 text-sm text-slate-700">{renderComment(c.body, mentionsFor(c.id))}</div>
+              </CommentBodyEditor>
             </li>
           ))}
         </ul>
       )}
       <div className="mt-4 border-t border-slate-100 pt-4">
-        <CommentForm target={target} />
+        <CommentForm tenantSlug={ctx.tenant.slug} target={target} />
       </div>
     </Card>
   );

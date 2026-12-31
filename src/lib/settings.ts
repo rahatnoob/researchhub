@@ -1,51 +1,34 @@
 // =============================================================
-// APP SETTINGS — the lab's name, logo, colour, sign-up rules and
-// editable lists, from the single app_settings row (id = 1).
-//
-//   const settings = await getSettings();
-//
-// `cache` means every component in one request shares ONE query.
-// If the row doesn't exist yet (a fresh database), the defaults are
-// used; the row is created the first time an admin saves settings.
+// TENANT SETTINGS — per-workspace name, logo, accent colour,
+// registration policy, venue types, research areas, deadlines,
+// week start day and timezone stored directly on `tenants`.
 // =============================================================
 
 import "server-only";
 import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings } from "@/db/schema";
+import { tenants, type Tenant } from "@/db/schema";
 
-export type Settings = typeof appSettings.$inferSelect;
-
-// Before an admin picks domains, ALLOWED_EMAIL_DOMAINS (comma-separated,
-// e.g. "university.edu,lab.test") is the starting list.
-function envDomains() {
-  return (process.env.ALLOWED_EMAIL_DOMAINS ?? "")
-    .split(",")
-    .map((d) => d.trim().toLowerCase())
-    .filter(Boolean);
-}
-
-export const DEFAULT_SETTINGS: Settings = {
-  id: 1,
-  labName: "ResearchHub",
-  labDescription: null,
-  logoKey: null,
-  logoType: null,
-  accentColor: "indigo",
-  registrationMode: "open",
-  allowedDomains: [],
-  venueTypes: ["journal", "conference"],
-  researchAreas: [],
-  deadlineWarningDays: 30,
-  weekStartsOn: 6, // Saturday (0 = Sunday … 6 = Saturday), the usual week in Bangladesh
-  updatedAt: null,
-};
-
-export const getSettings = cache(async (): Promise<Settings> => {
-  const [row] = await db.select().from(appSettings).where(eq(appSettings.id, 1));
-  return row ?? { ...DEFAULT_SETTINGS, allowedDomains: envDomains() };
-});
+export type TenantSettings = Pick<
+  Tenant,
+  | "id"
+  | "slug"
+  | "name"
+  | "description"
+  | "status"
+  | "logoKey"
+  | "logoType"
+  | "accentColor"
+  | "registrationMode"
+  | "allowedDomains"
+  | "venueTypes"
+  | "researchAreas"
+  | "deadlineWarningDays"
+  | "weekStartsOn"
+  | "timezone"
+  | "updatedAt"
+>;
 
 // "journal" → "Journal", "book_chapter" → "Book chapter"
 export function labelFor(value: string) {
@@ -53,8 +36,33 @@ export function labelFor(value: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// The logo's address. The version in the query string changes with every
-// new logo, so browsers can cache it forever and still see a new one.
-export function logoUrl(settings: Settings) {
-  return settings.logoKey ? `/api/logo?v=${encodeURIComponent(settings.logoKey.split("/").pop() ?? "")}` : null;
+export const getTenantSettings = cache(async (tenantId: string): Promise<TenantSettings | null> => {
+  const [row] = await db
+    .select({
+      id: tenants.id,
+      slug: tenants.slug,
+      name: tenants.name,
+      description: tenants.description,
+      status: tenants.status,
+      logoKey: tenants.logoKey,
+      logoType: tenants.logoType,
+      accentColor: tenants.accentColor,
+      registrationMode: tenants.registrationMode,
+      allowedDomains: tenants.allowedDomains,
+      venueTypes: tenants.venueTypes,
+      researchAreas: tenants.researchAreas,
+      deadlineWarningDays: tenants.deadlineWarningDays,
+      weekStartsOn: tenants.weekStartsOn,
+      timezone: tenants.timezone,
+      updatedAt: tenants.updatedAt,
+    })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId));
+  return row ?? null;
+});
+
+export function tenantLogoUrl(tenant: Pick<Tenant, "slug" | "logoKey">) {
+  return tenant.logoKey
+    ? `/api/t/${encodeURIComponent(tenant.slug)}/logo?v=${encodeURIComponent(tenant.logoKey.split("/").pop() ?? "")}`
+    : null;
 }

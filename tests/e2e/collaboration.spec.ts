@@ -8,12 +8,12 @@ import { expect, test, dbQuery, getId, login, resetDb, switchUser, unique, userI
 
 const ARIF_TASK = "Train centralised CNN baseline"; // assigned to arif, created by kamal
 
-test.beforeEach(() => {
-  resetDb();
+test.beforeEach(async () => {
+  await resetDb();
 });
 
 async function openTask(page: Page, title: string) {
-  await page.goto(`/tasks/${await getId("tasks", "title", title)}`);
+  await page.goto(`/t/default/tasks/${await getId("tasks", "title", title)}`);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
@@ -66,7 +66,7 @@ test.describe("comments", () => {
   test("mim can't open the task, or post to it by force", async ({ page }) => {
     await login(page, "mim@lab.test");
     const id = await getId("tasks", "title", ARIF_TASK);
-    await page.goto(`/tasks/${id}`);
+    await page.goto(`/t/default/tasks/${id}`);
     await expect(page).toHaveURL(/\/forbidden$/);
 
     // Load the page as arif, then submit the comment form as mim
@@ -127,14 +127,14 @@ test.describe("notifications", () => {
     await expect(page.getByRole("button", { name: "Move to To do" })).toBeVisible();
 
     await switchUser(page, "kamal@lab.test");
-    await page.goto("/dashboard");
+    await page.goto("/t/default/dashboard");
     expect(await unreadCount(page)).toBe(before + 1);
 
     await page.getByRole("link", { name: /^Notifications/ }).click();
     const item = page.getByRole("button", { name: `Arif Hasan moved "${ARIF_TASK}" to In review (unread)` });
     await expect(item).toBeVisible();
     await item.click();
-    await expect(page).toHaveURL(/\/tasks\//);
+    await expect(page).toHaveURL(/\/t\/default\/tasks\//);
     await expect(page.getByRole("heading", { level: 1, name: ARIF_TASK })).toBeVisible();
     expect(await unreadCount(page)).toBe(before);
   });
@@ -142,7 +142,7 @@ test.describe("notifications", () => {
   test("Mark all as read clears the count", async ({ page }) => {
     await login(page, "kamal@lab.test");
     expect(await unreadCount(page)).toBeGreaterThan(0); // seeded
-    await page.goto("/notifications");
+    await page.goto("/t/default/notifications");
     await page.getByRole("button", { name: "Mark all as read" }).click();
     await expect(page.getByText("You're all caught up.")).toBeVisible();
     await expect(page.getByTestId("unread-count")).toHaveCount(0);
@@ -151,10 +151,10 @@ test.describe("notifications", () => {
   test("a user can't open someone else's notification", async ({ page }) => {
     // Load kamal's notifications page, then click one as arif
     await login(page, "kamal@lab.test");
-    await page.goto("/notifications");
+    await page.goto("/t/default/notifications");
     await switchUser(page, "arif@lab.test");
     await page.getByRole("button", { name: /waiting for your approval/ }).click();
-    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(page).toHaveURL(/\/t\/default\/notifications$/);
     const [row] = await dbQuery("select read from notifications where user_id = ? and message like '%waiting for your approval'", [userId("kamal")]);
     expect(Number(row.read)).toBe(0); // still unread: arif couldn't touch it
   });
@@ -170,13 +170,13 @@ test.describe("notifications", () => {
     expect(await dbQuery("select id from notifications where user_id = ? and message = ?", [userId("kamal"), message])).toHaveLength(0);
 
     await switchUser(page, "arif@lab.test");
-    await page.goto("/notifications");
+    await page.goto("/t/default/notifications");
     await expect(page.getByRole("button", { name: new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })).toBeVisible();
   });
 
   test("an empty notification list shows a friendly message", async ({ page }) => {
     await login(page, "sadia@lab.test"); // seeded with no notifications
-    await page.goto("/notifications");
+    await page.goto("/t/default/notifications");
     await expect(page.getByText(/No notifications yet/)).toBeVisible();
   });
 });
@@ -198,9 +198,9 @@ test.describe("activity feed", () => {
 
   test("the group page and admin dashboard show activity", async ({ page }) => {
     await login(page, "admin@lab.test");
-    await expect(page.getByRole("heading", { name: "Recent activity across the department" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recent activity across this workspace" })).toBeVisible();
     await expect(page.getByText("created group Applied AI Lab")).toBeVisible();
-    await page.goto("/groups");
+    await page.goto("/t/default/groups");
     await page.getByRole("link", { name: /Network Security Lab/ }).click();
     const feed = page.getByRole("list", { name: "Recent activity" });
     await expect(feed.getByText("created project IoT Intrusion Detection with Federated Learning")).toBeVisible();

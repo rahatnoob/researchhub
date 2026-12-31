@@ -29,6 +29,7 @@ export function SearchBox({ label, placeholder, param = "q" }: Props) {
       // Read the address as it is NOW, not when typing started: if a
       // filter link was clicked meanwhile, its choice must be kept.
       const params = new URLSearchParams(window.location.search);
+      params.delete("page");
       if (next.trim()) params.set(param, next.trim());
       else params.delete(param);
       const query = params.toString();

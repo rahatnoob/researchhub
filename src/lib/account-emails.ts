@@ -1,19 +1,19 @@
 // =============================================================
-// ACCOUNT EMAILS — verification, password reset, change of email
-// and security notices. Each one is rendered with the lab name and
-// links built from APP_URL (see src/lib/email.ts).
+// ACCOUNT & INVITE EMAILS — verification, password reset, change
+// of email, security notices, and workspace invitations.
+// Global account emails use tenantName: "ResearchHub" so they
+// never query legacy app_settings.
 // =============================================================
 
 import "server-only";
 import { createEmailToken } from "./email-tokens";
 import { renderEmail, sendEmail, sendEmailLater } from "./email";
 
-// Sent after sign-up and by the "Resend link" button. Waits for the send,
-// so the page can say whether it worked.
 export async function sendVerificationEmail(user: { id: string; email: string; name: string }) {
   const token = await createEmailToken(user.id, "verify");
   return sendEmail(
     await renderEmail({
+      tenantName: "ResearchHub",
       to: user.email,
       subject: "Confirm your email address",
       heading: `Welcome, ${user.name}`,
@@ -24,13 +24,12 @@ export async function sendVerificationEmail(user: { id: string; email: string; n
   );
 }
 
-// Forgot password. Sent AFTER the response, so the page takes the same
-// time whether or not the account exists.
 export function sendResetEmailLater(user: { id: string; email: string }) {
   sendEmailLater(
     (async () => {
       const token = await createEmailToken(user.id, "reset");
       return renderEmail({
+        tenantName: "ResearchHub",
         to: user.email,
         subject: "Reset your password",
         heading: "Reset your password",
@@ -44,11 +43,11 @@ export function sendResetEmailLater(user: { id: string; email: string }) {
   );
 }
 
-// Change of email: the link goes to the NEW address, a notice to the OLD one
 export async function sendChangeEmailLinks(user: { id: string; email: string }, newEmail: string) {
   const token = await createEmailToken(user.id, "change_email", newEmail);
   const result = await sendEmail(
     await renderEmail({
+      tenantName: "ResearchHub",
       to: newEmail,
       subject: "Confirm your new email address",
       heading: "Confirm your new email address",
@@ -59,6 +58,7 @@ export async function sendChangeEmailLinks(user: { id: string; email: string }, 
   );
   sendEmailLater(
     renderEmail({
+      tenantName: "ResearchHub",
       to: user.email,
       subject: "Your email address is being changed",
       heading: "Your email address is being changed",
@@ -72,7 +72,38 @@ export async function sendChangeEmailLinks(user: { id: string; email: string }, 
   return result;
 }
 
-// Simple notices ("your password was changed", "two-step login was reset")
-export function sendNoticeLater(to: string, subject: string, paragraphs: string[]) {
-  sendEmailLater(renderEmail({ to, subject, heading: subject, paragraphs, button: { label: "Open my account", path: "/account" } }));
+export function sendNoticeLater(to: string, subject: string, paragraphs: string[], tenantName = "ResearchHub") {
+  sendEmailLater(
+    renderEmail({
+      tenantName,
+      to,
+      subject,
+      heading: subject,
+      paragraphs,
+      button: { label: "Open my account", path: "/account" },
+    }),
+  );
+}
+
+export function sendTenantInviteEmail(opts: {
+  to: string;
+  tenantName: string;
+  tenantSlug: string;
+  inviterName: string;
+  role: string;
+}) {
+  sendEmailLater(
+    renderEmail({
+      tenantName: opts.tenantName,
+      to: opts.to,
+      subject: `You're invited to join ${opts.tenantName}`,
+      heading: `Join ${opts.tenantName} on ResearchHub`,
+      paragraphs: [
+        `${opts.inviterName} invited you to join ${opts.tenantName} as a ${opts.role}.`,
+        "Log in or create an account with this email address to accept the invitation.",
+      ],
+      button: { label: `Join ${opts.tenantName}`, path: `/join/${opts.tenantSlug}` },
+      footer: "If you weren't expecting this invitation, you can ignore this email.",
+    }),
+  );
 }

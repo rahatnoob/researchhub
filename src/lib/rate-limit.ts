@@ -26,6 +26,7 @@ export const LIMITS = {
   invite: { max: 30, windowMs: HOUR, env: "RATE_LIMIT_INVITE", what: "invites" },
   comment: { max: 30, windowMs: 10 * MINUTE, env: "RATE_LIMIT_COMMENT", what: "comments" },
   upload: { max: 20, windowMs: HOUR, env: "RATE_LIMIT_UPLOAD", what: "uploads" },
+  zotero: { max: 600, windowMs: MINUTE, env: "RATE_LIMIT_ZOTERO", what: "Zotero storage operations" },
   search: { max: 60, windowMs: MINUTE, env: "RATE_LIMIT_SEARCH", what: "searches" },
   live: { max: 240, windowMs: MINUTE, env: "RATE_LIMIT_LIVE", what: "live update checks" },
   settings: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_SETTINGS", what: "settings changes" },
@@ -48,9 +49,19 @@ export const LIMITS = {
   calendarFeed: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_CALENDAR", what: "calendar feed requests" },
   cron: { max: 10, windowMs: HOUR, env: "RATE_LIMIT_CRON", what: "cron calls" },
   // Reference library
+  zoteroRefresh: { max: 75, windowMs: HOUR, env: "RATE_LIMIT_ZOTERO_REFRESH", what: "Zotero refreshes" },
+  zoteroItem: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_ZOTERO_ITEM", what: "Zotero item syncs" },
   doiLookup: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_DOI", what: "DOI lookups" },
   // A preview and its import count one each, so this allows about 30 imports an hour
   bibImport: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_BIB_IMPORT", what: "BibTeX imports" },
+  // Multi-tenant workspaces
+  createTenant: { max: 3, windowMs: 24 * HOUR, env: "RATE_LIMIT_CREATE_TENANT", what: "workspace creations" },
+  joinTenant: { max: 20, windowMs: HOUR, env: "RATE_LIMIT_JOIN_TENANT", what: "workspace join attempts" },
+  // Systematic literature reviews (Phase 2)
+  reviewImport: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_REVIEW_IMPORT", what: "review imports" },
+  reviewExport: { max: 120, windowMs: HOUR, env: "RATE_LIMIT_REVIEW_EXPORT", what: "review exports" },
+  // OpenAlex citation discovery (Phase 5)
+  openalexLookup: { max: 60, windowMs: HOUR, env: "RATE_LIMIT_OPENALEX", what: "OpenAlex lookups" },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;
@@ -64,7 +75,12 @@ export type RateLimitResult = { ok: true } | { ok: false; message: string; retry
 
 // `subject` = who is limited: a user id, or an IP address for logged-out actions
 // { quiet: true } skips the security log (for limits that are normal, e.g. emails folded into the digest)
-export async function rateLimit(name: LimitName, subject: string, userId?: string, options?: { quiet?: boolean }): Promise<RateLimitResult> {
+export async function rateLimit(
+  name: LimitName,
+  subject: string,
+  userId?: string,
+  options?: { quiet?: boolean; tenantId?: string | null },
+): Promise<RateLimitResult> {
   const { windowMs, what } = LIMITS[name];
   const max = maxFor(name);
   const now = Date.now();
@@ -89,7 +105,7 @@ export async function rateLimit(name: LimitName, subject: string, userId?: strin
   const retryAfterSeconds = Math.ceil((windowStart + windowMs - now) / 1000);
   // Log only the first refusal in a window, so a flood doesn't flood the log too
   if (row.count === max + 1 && !options?.quiet) {
-    await logSecurityEvent({ type: "rate_limited", userId, detail: `Too many ${what} (${key})` });
+    await logSecurityEvent({ tenantId: options?.tenantId, type: "rate_limited", userId, detail: `Too many ${what} (${key})` });
   }
   const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
   return {

@@ -37,6 +37,7 @@ const nextConfig: NextConfig = {
   // Cache Components is OFF on purpose: every logged-in page runs fresh
   // on each request, which keeps auth code simple and predictable.
   cacheComponents: false,
+  serverExternalPackages: ["pdfjs-dist"],
   experimental: {
     // Manuscript PDFs can be up to 20 MB. Server Actions accept only 1 MB by
     // default, and the proxy (src/proxy.ts) buffers request bodies up to 10 MB,

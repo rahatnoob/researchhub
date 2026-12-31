@@ -21,7 +21,6 @@ import { db } from "@/db";
 import { emailOutbox } from "@/db/schema";
 import { absoluteUrl, emailMode } from "./config";
 import { logSecurityEvent } from "./security-log";
-import { getSettings } from "./settings";
 
 export type Email = { to: string; subject: string; text: string; html: string; unsubscribeUrl?: string };
 
@@ -106,10 +105,12 @@ export type EmailContent = {
   footer?: string;
   // A one-click unsubscribe link for this email type
   unsubscribePath?: string;
+  // Explicit workspace name (defaults to the platform name)
+  tenantName?: string;
 };
 
 export async function renderEmail(content: EmailContent): Promise<Email> {
-  const { labName } = await getSettings();
+  const labName = content.tenantName ?? "ResearchHub";
   const link = content.button ? absoluteUrl(content.button.path) : null;
   const unsubscribe = content.unsubscribePath ? absoluteUrl(content.unsubscribePath) : null;
   const footer = content.footer ?? "You're receiving this because you have an account.";

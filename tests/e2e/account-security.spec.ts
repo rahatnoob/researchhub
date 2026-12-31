@@ -18,6 +18,8 @@ import { parse } from "yaml";
 import { TEST_TOTP_ENCRYPTION_KEY } from "../../playwright.config";
 import {
   PASSWORD,
+  WORKER_DATABASE_URL,
+  WORKER_ORIGIN,
   dbQuery,
   expect,
   getGroupId,
@@ -33,7 +35,9 @@ import {
   watchForErrors,
 } from "./helpers";
 
-test.beforeEach(() => resetDb());
+test.beforeEach(async () => {
+  await resetDb();
+});
 
 const toast = (page: Page, kind: "success" | "error") => page.locator(`[data-toast="${kind}"]`);
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -70,7 +74,7 @@ async function logout(page: Page) {
 
 // A second browser ("another device")
 async function otherDevice(browser: Browser, errors: string[], userAgent?: string) {
-  const context = await browser.newContext({ baseURL: "http://localhost:3100", ...(userAgent && { userAgent }) });
+  const context = await browser.newContext({ baseURL: WORKER_ORIGIN, ...(userAgent && { userAgent }) });
   await watchForErrors(context, errors);
   return { context, page: await context.newPage() };
 }
@@ -98,17 +102,21 @@ test.describe("email verification", () => {
     await expect(page.getByRole("main").getByText(email)).toBeVisible();
 
     // Every app page (and the APIs) waits for the verification
-    await page.goto("/projects");
+    await page.goto("/t/default/projects");
     await expect(page).toHaveURL(/\/verify-email$/);
-    expect((await page.request.get("/api/search?q=iot")).status()).toBe(403);
+    expect((await page.request.get("/api/t/default/search?q=iot")).status()).toBe(403);
 
     const mail = await lastEmail(email, /Confirm your email/);
-    expect(mail.text).toContain("http://localhost:3100/verify-email/"); // built from APP_URL
+    expect(mail.text).toContain(`${WORKER_ORIGIN}/verify-email/`); // built from APP_URL
     await page.goto(linkIn(mail.text, "/verify-email/"));
     await page.getByRole("button", { name: "Confirm my email" }).click();
-    await expect(page).toHaveURL(/\/dashboard\?verified=1$/);
-    await page.goto("/projects");
-    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page).toHaveURL(/\/workspaces\?verified=1$/);
+    await expect(page.getByText("Your email address is verified.")).toBeVisible();
+    await page.goto("/join/default");
+    await page.getByRole("button", { name: "Join ResearchHub" }).click();
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
+    await page.goto("/t/default/projects");
+    await expect(page).toHaveURL(/\/t\/default\/projects$/);
     const events = await dbQuery("select detail from security_events where type = 'email_verified' and email = ?", [email]);
     expect(events).toHaveLength(1);
     // Only the hash of the token is stored
@@ -139,7 +147,7 @@ test.describe("email verification", () => {
     expect(fresh).not.toBe(link);
     await page.goto(fresh);
     await page.getByRole("button", { name: "Confirm my email" }).click();
-    await expect(page).toHaveURL(/\/dashboard\?verified=1$/);
+    await expect(page).toHaveURL(/\/workspaces\?verified=1$/);
     await page.goto(fresh);
     await expect(page.getByText("This link was already used")).toBeVisible();
   });
@@ -165,12 +173,12 @@ test.describe("email verification", () => {
     // The seed has a pending invite to Network Security Lab for newstudent@lab.test
     await register(page, "newstudent@lab.test");
     await expect(page).toHaveURL(/\/verify-email$/);
-    await page.goto("/groups");
+    await page.goto("/t/default/groups");
     await expect(page).toHaveURL(/\/verify-email$/);
 
     await page.goto(linkIn((await lastEmail("newstudent@lab.test", /Confirm your email/)).text, "/verify-email/"));
     await page.getByRole("button", { name: "Confirm my email" }).click();
-    await page.goto("/groups");
+    await page.goto("/workspaces");
     await expect(page.getByRole("button", { name: "Accept" })).toBeVisible();
 
     // The server refuses an Accept from an unverified account, even from a page that shows the button
@@ -188,15 +196,15 @@ test.describe("email verification", () => {
     await expect(other.page).toHaveURL(/\/verify-email$/);
 
     await login(page, "admin@lab.test");
-    await page.goto(`/admin/users?q=${encodeURIComponent(email)}`);
+    await page.goto(`/platform/users?q=${encodeURIComponent(email)}`);
     page.on("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Mark verified" }).click();
     await expect(toast(page, "success")).toContainText("is now verified");
     const [event] = await dbQuery("select user_id from security_events where type = 'email_verified' and email = ?", [email]);
     expect(event.user_id).toBe(userId("admin"));
 
-    await other.page.goto("/projects");
-    await expect(other.page).toHaveURL(/\/projects$/);
+    await other.page.goto("/workspaces");
+    await expect(other.page).toHaveURL(/\/workspaces$/);
     await other.context.close();
   });
 });
@@ -241,13 +249,13 @@ test.describe("forgot password", () => {
     await expect(page.getByText("Your password was changed")).toBeVisible();
 
     // The other device is logged out
-    await other.page.goto("/dashboard");
+    await other.page.goto("/t/default/dashboard");
     await expect(other.page).toHaveURL(/\/login/);
     await other.context.close();
 
     // The new password works; the old one doesn't
     await passwordStep(page, "arif@lab.test", "BrandNewSecret42");
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
     await lastEmail("arif@lab.test", /Your password was changed/);
     expect(await dbQuery("select id from security_events where type = 'reset_completed'")).toHaveLength(1);
 
@@ -372,7 +380,7 @@ test.describe("two-step login", () => {
     // The password alone isn't enough
     await passwordStep(page, "kamal@lab.test");
     await expect(page).toHaveURL(/\/login\/two-step$/);
-    await page.goto("/dashboard");
+    await page.goto("/t/default/dashboard");
     await expect(page).toHaveURL(/\/login/);
 
     await passwordStep(page, "kamal@lab.test");
@@ -380,7 +388,7 @@ test.describe("two-step login", () => {
     await expect(page.getByText("That code isn't right")).toBeVisible();
     const code = await nextTotpCode("kamal@lab.test", key);
     await enterCode(page, code);
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
     await logout(page);
 
     // The same code again (a replay) is refused
@@ -413,7 +421,7 @@ test.describe("two-step login", () => {
 
     await passwordStep(page, "kamal@lab.test");
     await enterCode(page, codes[0].toUpperCase().replace("-", " ")); // spacing and case don't matter
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
     expect(await dbQuery("select id from security_events where type = 'recovery_code_used'")).toHaveLength(1);
     await page.context().clearCookies();
 
@@ -423,33 +431,33 @@ test.describe("two-step login", () => {
   });
 
   test("an admin without two-step login is gated until it's set up", async ({ page }) => {
-    await dbQuery("update users set role = 'admin' where id = ?", [userId("arif")]);
+    await dbQuery("update tenant_memberships set role = 'admin' where tenant_id = 'tenant-default' and user_id = ?", [userId("arif")]);
     await passwordStep(page, "arif@lab.test");
     await expect(page).toHaveURL(/\/account\/two-step$/);
     await expect(page.getByText("Admin accounts must use two-step login")).toBeVisible();
-    await page.goto("/admin/users");
+    await page.goto("/t/default/admin/users");
     await expect(page).toHaveURL(/\/account\/two-step$/);
-    expect((await page.request.get("/api/search?q=iot")).status()).toBe(403);
+    expect((await page.request.get("/api/t/default/search?q=iot")).status()).toBe(403);
 
     await setUpTwoStep(page, "arif@lab.test");
     await page.getByRole("link", { name: "Done" }).click();
-    await page.goto("/admin/users");
-    await expect(page).toHaveURL(/\/admin\/users$/);
+    await page.goto("/t/default/admin/users");
+    await expect(page).toHaveURL(/\/t\/default\/admin\/users$/);
     // Admins can't turn it off while it's required
     await page.goto("/account/two-step");
     await expect(page.getByText("Admins must keep two-step login on.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Turn off two-step login" })).toHaveCount(0);
   });
 
-  test("an admin can reset someone's two-step login (logged, emailed, notified)", async ({ page }) => {
+  test("a platform super-admin can reset someone's two-step login (logged, emailed, notified)", async ({ page }) => {
     await login(page, "kamal@lab.test");
     await setUpTwoStep(page, "kamal@lab.test");
     await page.context().clearCookies();
 
     await login(page, "admin@lab.test");
-    await page.goto("/admin/users?q=kamal");
+    await page.goto("/platform/users?q=kamal");
     page.on("dialog", (d) => d.accept());
-    await page.getByRole("button", { name: "Reset two-step" }).click();
+    await page.getByRole("button", { name: "Reset 2FA" }).click();
     await expect(toast(page, "success")).toContainText("Two-step login reset for kamal@lab.test");
     const [row] = await dbQuery("select totp_enabled_at, totp_secret from users where id = ?", [userId("kamal")]);
     expect(row.totp_enabled_at).toBeNull();
@@ -468,13 +476,14 @@ test.describe("two-step login", () => {
     await login(page, "kamal@lab.test");
     const { key } = await setUpTwoStep(page, "kamal@lab.test");
     await page.goto("/account/two-step");
-    await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByLabel("Code from your app").fill("123456");
-    await page.getByRole("button", { name: "Turn off two-step login" }).click();
+    const disableForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Turn off two-step login" }) });
+    await disableForm.getByLabel("Password").fill(PASSWORD);
+    await disableForm.getByLabel("Code from your app").fill("123456");
+    await disableForm.getByRole("button", { name: "Turn off two-step login" }).click();
     await expect(page.getByText("That code isn't right")).toBeVisible();
-    await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByLabel("Code from your app").fill(await nextTotpCode("kamal@lab.test", key));
-    await page.getByRole("button", { name: "Turn off two-step login" }).click();
+    await disableForm.getByLabel("Password").fill(PASSWORD);
+    await disableForm.getByLabel("Code from your app").fill(await nextTotpCode("kamal@lab.test", key));
+    await disableForm.getByRole("button", { name: "Turn off two-step login" }).click();
     await expect(page.getByRole("main").getByRole("status")).toContainText("Two-step login is off");
     expect((await dbQuery("select totp_enabled_at from users where id = ?", [userId("kamal")]))[0].totp_enabled_at).toBeNull();
   });
@@ -497,7 +506,7 @@ test.describe("devices", () => {
     // New device + alert (in-app and email)
     await expect.poll(() => dbQuery("select message from notifications where user_id = ? and message like 'New sign-in%'", [userId("sadia")])).toHaveLength(1);
     const mail = await lastEmail("sadia@lab.test", /New sign-in from Safari on iPhone/);
-    expect(mail.text).toContain("http://localhost:3100/forgot-password");
+    expect(mail.text).toContain(`${WORKER_ORIGIN}/forgot-password`);
     expect(await dbQuery("select id from security_events where type = 'new_device_login'")).toHaveLength(1);
 
     await page.goto("/account");
@@ -508,11 +517,11 @@ test.describe("devices", () => {
     await expect(toast(page, "success")).toContainText("That device has been logged out");
     await expect(devices.getByRole("listitem")).toHaveCount(1);
 
-    await phone.page.goto("/dashboard");
+    await phone.page.goto("/t/default/dashboard");
     await expect(phone.page).toHaveURL(/\/login/);
     // This device is still logged in
-    await page.goto("/dashboard");
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto("/t/default/dashboard");
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
     await phone.context.close();
   });
 
@@ -538,8 +547,8 @@ test.describe("devices", () => {
     await form.locator('input[name="sessionId"]').evaluate((el, id) => ((el as HTMLInputElement).value = id), String(arifSession.id));
     await form.getByRole("button", { name: "Log out" }).click();
     await expect(toast(page, "error")).toContainText("That device wasn't found");
-    await other.page.goto("/dashboard");
-    await expect(other.page).toHaveURL(/\/dashboard$/);
+    await other.page.goto("/t/default/dashboard");
+    await expect(other.page).toHaveURL(/\/t\/default\/dashboard$/);
     await other.context.close();
     await phone.context.close();
   });
@@ -551,25 +560,24 @@ test.describe("devices", () => {
     await page.goto("/account");
     await page.getByRole("button", { name: "Log out of all devices" }).click();
     await expect(toast(page, "success")).toContainText("All other devices have been logged out");
-    await other.page.goto("/dashboard");
+    await other.page.goto("/t/default/dashboard");
     await expect(other.page).toHaveURL(/\/login/);
-    await page.goto("/dashboard");
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto("/t/default/dashboard");
+    await expect(page).toHaveURL(/\/t\/default\/dashboard$/);
     await other.context.close();
   });
 });
 
 // ---------------------------------------------------------------
 test.describe("setup checklist", () => {
-  test("admins see which features are configured, never the values", async ({ page }) => {
+  test("platform super-admins see which features are configured, never the values", async ({ page }) => {
     await login(page, "admin@lab.test");
+    await page.goto("/platform");
     const checklist = page.getByRole("list", { name: "Setup checklist" });
     await expect(checklist.getByRole("listitem", { name: "Site address (APP_URL)" })).toContainText("Configured");
     await expect(checklist.getByRole("listitem", { name: "Email (SMTP)" })).toContainText("Not configured");
     await expect(checklist.getByRole("listitem", { name: "Two-step login key" })).toContainText("Configured");
-
-    await page.goto("/admin/settings");
-    await expect(page.getByRole("list", { name: "Setup checklist" }).getByRole("listitem")).toHaveCount(6);
+    await expect(checklist.getByRole("listitem")).toHaveCount(6);
     const html = await page.content();
     expect(html).not.toContain(TEST_TOTP_ENCRYPTION_KEY);
     expect(html).not.toContain(process.env.SESSION_SECRET || "no-session-secret-in-this-process");
@@ -583,7 +591,9 @@ test.describe("setup checklist", () => {
   test("other roles don't get the checklist or the test email", async ({ page }) => {
     await login(page, "kamal@lab.test");
     await expect(page.getByRole("list", { name: "Setup checklist" })).toHaveCount(0);
-    await page.goto("/admin/settings");
+    await page.goto("/platform");
+    await expect(page).toHaveURL(/\/forbidden$/);
+    await page.goto("/t/default/admin/settings");
     await expect(page).toHaveURL(/\/forbidden$/);
   });
 });
@@ -608,7 +618,7 @@ test.describe("CI and backups", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "rh-backup-"));
     const key = Buffer.alloc(32, 3).toString("base64");
     try {
-      const env = { ...process.env, DATABASE_URL: "file:test.db", BACKUP_ENCRYPTION_KEY: key };
+      const env = { ...process.env, DATABASE_URL: WORKER_DATABASE_URL, BACKUP_ENCRYPTION_KEY: key };
       execFileSync("npx", ["tsx", "scripts/backup-db.ts", "--out", dir], { env, stdio: "pipe" });
       const file = path.join(dir, `backup-${new Date().toISOString().slice(0, 10)}.sql.gz.enc`);
       // Encrypted: the SQL isn't readable in the file
@@ -626,7 +636,7 @@ test.describe("CI and backups", () => {
           client.close();
         }
       };
-      const original = await counts("file:test.db");
+      const original = await counts(WORKER_DATABASE_URL);
       expect(original.users).toBeGreaterThan(0);
       // rate_limits / sessions can change while the server runs; compare the stable tables
       const restored = await counts(`file:${dir}/restored.db`);

@@ -11,19 +11,22 @@
 // =============================================================
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { useActionState, useRef, type ReactNode } from "react";
 import type { FormState } from "@/lib/form-state";
 import { useToast } from "./toast";
 
 type Props = {
+  id?: string;
   action: (formData: FormData) => Promise<FormState | void>;
   success?: string;
+  closeDetails?: boolean;
   className?: string;
   children: ReactNode;
 };
 
-export function ActionForm({ action, success, className, children }: Props) {
+export function ActionForm({ id, action, success, closeDetails, className, children }: Props) {
   const toast = useToast();
+  const formRef = useRef<HTMLFormElement>(null);
   // The toast is shown straight from here (not from an effect after the
   // re-render): the action often removes this very form, e.g. "Log out" on
   // a device row, and the message must still appear.
@@ -35,10 +38,14 @@ export function ActionForm({ action, success, className, children }: Props) {
     }
     const text = result?.success ?? success ?? "Done";
     toast.success(text);
+    if (closeDetails) {
+      const details = formRef.current?.closest("details");
+      if (details) details.open = false;
+    }
     return { success: text };
   }, undefined);
   return (
-    <form action={formAction} className={className}>
+    <form ref={formRef} id={id} action={formAction} className={className}>
       {children}
     </form>
   );

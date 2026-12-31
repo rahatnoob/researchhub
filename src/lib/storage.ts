@@ -2,7 +2,8 @@
 // FILE STORAGE — every read and write of uploaded files goes
 // through here, so the rest of the app never cares WHERE files live.
 //
-// Two "drivers", picked from the environment:
+// Drive files use a reserved key and a database record. Other keys still
+// use one of the legacy drivers selected by the environment:
 //   • Vercel Blob (private store) when BLOB_READ_WRITE_TOKEN is set.
 //     Used on the live site, because Vercel's own disk forgets files.
 //   • The local disk otherwise: the folder named by UPLOADS_DIR
@@ -22,6 +23,7 @@ import { mkdir, open, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { del, get, head, list, put } from "@vercel/blob";
+import { isResearchDriveKey, isResearchWorkflowKey } from "./storage-drive-key";
 
 // true on the live site (a Blob store is connected)
 export function usesBlob() {
@@ -53,6 +55,7 @@ function resolveKey(key: string) {
 // ---------------- the API the app uses ----------------
 
 export async function saveFile(key: string, bytes: Uint8Array, contentType = "application/pdf") {
+  if (isResearchDriveKey(key)) throw new Error("Drive keys require a Drive upload");
   if (usesBlob()) {
     await put(checkKey(key), Buffer.from(bytes), { access: "private", contentType, allowOverwrite: true, addRandomSuffix: false });
     return;
@@ -65,6 +68,16 @@ export async function saveFile(key: string, bytes: Uint8Array, contentType = "ap
 // A stream of the file's bytes plus its size, or null if the file is missing
 export async function readFile(key: string): Promise<{ stream: ReadableStream<Uint8Array>; size: number } | null> {
   try {
+    const driveKey = isResearchDriveKey(checkKey(key));
+    if (driveKey || (process.env.GOOGLE_DRIVE_CLIENT_ID && isResearchWorkflowKey(key))) {
+      const { driveFileRecord, fetchDriveFile } = await import("./research-drive");
+      const file = await driveFileRecord(key);
+      if (file?.claimedAt) {
+        const result = await fetchDriveFile(file);
+        return result?.body ? { stream: result.body, size: file.size } : null;
+      }
+      if (driveKey || file) return null;
+    }
     if (usesBlob()) {
       const result = await get(checkKey(key), { access: "private" });
       if (!result || result.statusCode !== 200) return null;
@@ -83,6 +96,17 @@ export async function readFile(key: string): Promise<{ stream: ReadableStream<Ui
 // really is), or null if it doesn't exist. Reads only the start of the file.
 export async function inspectFile(key: string, byteCount = 8): Promise<{ size: number; firstBytes: Uint8Array } | null> {
   try {
+    if (isResearchDriveKey(checkKey(key))) {
+      const { driveFileRecord, fetchDriveFile } = await import("./research-drive");
+      const file = await driveFileRecord(key);
+      if (!file) return null;
+      const result = await fetchDriveFile(file, `bytes=0-${Math.min(file.size, byteCount) - 1}`);
+      if (result?.status !== 206) {
+        await result?.body?.cancel();
+        return null;
+      }
+      return { size: file.size, firstBytes: new Uint8Array(await result.arrayBuffer()) };
+    }
     if (usesBlob()) {
       const info = await head(checkKey(key));
       // Ask the store for just the first bytes (an HTTP "Range" request)
@@ -113,9 +137,52 @@ export async function inspectFile(key: string, byteCount = 8): Promise<{ size: n
   }
 }
 
+// Migration reads bypass the registry so the original can be compared with the copy.
+export async function legacyFileSize(key: string) {
+  if (usesBlob()) return (await head(checkKey(key))).size;
+  const info = await stat(/*turbopackIgnore: true*/ resolveKey(key));
+  return info.isFile() ? info.size : null;
+}
+
+export async function readLegacyRange(key: string, start: number, end: number, size: number) {
+  const length = end - start + 1;
+  if (usesBlob()) {
+    const result = await get(checkKey(key), { access: "private", useCache: false, headers: { Range: `bytes=${start}-${end}` } });
+    if (!result?.stream) return null;
+    const range = result.headers.get("content-range");
+    if (range !== `bytes ${start}-${end}/${size}` && !(start === 0 && length === size && result.blob.size === size)) {
+      await result.stream.cancel();
+      return null;
+    }
+    const bytes = new Uint8Array(await new Response(result.stream).arrayBuffer());
+    return bytes.length === length ? bytes : null;
+  }
+  const file = await open(/*turbopackIgnore: true*/ resolveKey(key), "r");
+  try {
+    if ((await file.stat()).size !== size) return null;
+    const buffer = new Uint8Array(length);
+    let offset = 0;
+    while (offset < length) {
+      const { bytesRead } = await file.read(buffer, offset, length - offset, start + offset);
+      if (!bytesRead) return null;
+      offset += bytesRead;
+    }
+    return buffer;
+  } finally {
+    await file.close();
+  }
+}
+
 // Delete one file (no error if it's already gone)
 export async function deleteFile(key: string) {
   try {
+    const driveKey = isResearchDriveKey(checkKey(key));
+    if (driveKey || (process.env.GOOGLE_DRIVE_CLIENT_ID && isResearchWorkflowKey(key))) {
+      const { driveFileRecord, discardDriveFile } = await import("./research-drive");
+      const file = await driveFileRecord(key);
+      if (file) await discardDriveFile(file);
+      if (driveKey) return;
+    }
     if (usesBlob()) await del(checkKey(key));
     else await unlink(/*turbopackIgnore: true*/ resolveKey(key));
   } catch {
@@ -123,10 +190,14 @@ export async function deleteFile(key: string) {
   }
 }
 
-// Delete a whole folder of files (used by the seed script when it resets sample data)
+// Delete files under a workflow folder after its database references are removed.
 export async function removeFolder(key: string) {
+  const prefix = checkKey(key).replace(/\/?$/, "/");
+  if (process.env.GOOGLE_DRIVE_CLIENT_ID) {
+    const { discardDriveFolder } = await import("./research-drive");
+    await discardDriveFolder(prefix).catch(() => {});
+  }
   if (usesBlob()) {
-    const prefix = checkKey(key).replace(/\/?$/, "/");
     let cursor: string | undefined;
     do {
       const page = await list({ prefix, cursor });

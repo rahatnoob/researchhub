@@ -7,13 +7,14 @@ import { register } from "../actions";
 
 type BotCheck = { mode: "real" | "mock" | "off"; siteKey?: string };
 
-export function RegisterForm({ botCheck }: { botCheck: BotCheck }) {
+export function RegisterForm({ botCheck, next }: { botCheck: BotCheck; next?: string }) {
   const [state, formAction, pending] = useActionState(register, undefined);
   const v = state?.values;
   const e = state?.errors;
 
   return (
     <form action={formAction} className="mt-6 space-y-4">
+      {next && <input type="hidden" name="next" value={next} />}
       {state?.message && (
         <div role="alert" className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {state.message}
