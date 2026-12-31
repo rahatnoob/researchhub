@@ -1,8 +1,7 @@
 // =============================================================
 // /verify-email/<token> — the link from a "confirm your email" or
 // "confirm your new email" message.
-//   verify        → only when logged in as that same account
-//   change_email  → works logged in or out
+// Both work only when logged in as the account they were made for.
 // The page is sent with no-store and no-referrer (next.config.ts), so the
 // token isn't cached or leaked to other sites.
 // =============================================================
@@ -40,39 +39,40 @@ export default async function ConfirmEmailPage({ params }: PageProps<"/verify-em
     );
   }
 
+  const isChange = found.purpose === "change_email";
+
   // The action checks this again: hiding the button isn't security
-  if (found.purpose === "verify") {
-    const current = await getCurrentUser();
-    if (current?.id !== found.userId) {
-      return (
-        <Card padding="p-6 sm:p-8">
-          <h1 className="text-xl font-semibold text-slate-900">{current ? "This link is for a different account" : "Log in first"}</h1>
-          {current ? (
+  const current = await getCurrentUser();
+  if (current?.id !== found.userId) {
+    return (
+      <Card padding="p-6 sm:p-8">
+        <h1 className="text-xl font-semibold text-slate-900">{current ? "This link is for a different account" : "Log in first"}</h1>
+        {current ? (
+          <p className="mt-2 text-sm text-slate-600">
+            Log out, log in to the account this link was sent for, then open the link again.{" "}
+            <Link href="/dashboard" className="font-medium text-indigo-600 hover:text-indigo-700">
+              Go to the dashboard
+            </Link>
+          </p>
+        ) : (
+          <>
             <p className="mt-2 text-sm text-slate-600">
-              Log out, log in to the account this link was sent for, then open the link again.{" "}
-              <Link href="/dashboard" className="font-medium text-indigo-600 hover:text-indigo-700">
-                Go to the dashboard
-              </Link>
+              {isChange
+                ? "To use this email address, log in to the account you're changing. If you didn't ask for this, you can ignore the email."
+                : "To confirm your email, log in with the account you signed up with. If you didn't create an account, you can ignore the email."}
             </p>
-          ) : (
-            <>
-              <p className="mt-2 text-sm text-slate-600">
-                To confirm your email, log in with the account you signed up with. If you didn&apos;t create an account, you can ignore the email.
-              </p>
-              <Link
-                href={`/login?next=${encodeURIComponent(`/verify-email/${token}`)}`}
-                className="mt-6 inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-              >
-                Log in to continue
-              </Link>
-            </>
-          )}
-        </Card>
-      );
-    }
+            <Link
+              href={`/login?next=${encodeURIComponent(`/verify-email/${token}`)}`}
+              className="mt-6 inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Log in to continue
+            </Link>
+          </>
+        )}
+      </Card>
+    );
   }
 
-  const isChange = found.purpose === "change_email";
   return (
     <Card padding="p-6 sm:p-8">
       <h1 className="text-xl font-semibold text-slate-900">{isChange ? "Confirm your new email" : "Confirm your email"}</h1>

@@ -1,5 +1,5 @@
 // =============================================================
-// Security fixes 13-21 in security-review.md. Every test here failed
+// Security fixes 13-22 in security-review.md. Every test here failed
 // on the old code. (Issue 12 is tested in account-security.spec.ts.)
 // Each test starts from freshly seeded data.
 // =============================================================
@@ -504,5 +504,80 @@ test.describe("names can't carry links", () => {
     await lastEmail(email, /Confirm your email/);
     const [mail] = await dbQuery("select subject, text, html from email_outbox where \"to\" = ?", [email]);
     expect(JSON.stringify(mail)).not.toContain("Claim Your Prize");
+  });
+});
+
+// ---------------------------------------------------------------- 22
+test.describe("change-email links need the right login", () => {
+  const button = (p: Page) => p.getByRole("button", { name: "Use this email" });
+  const mimsEmail = async () => (await dbQuery("select email from users where id = ?", [userId("mim")]))[0].email;
+
+  // Mim's account asks to use someone else's address; returns the emailed link
+  async function requestChange(page: Page) {
+    const newEmail = `${unique("victim")}@example.org`;
+    await login(page, "mim@lab.test");
+    await page.goto("/account");
+    await page.getByLabel("New email").fill(newEmail);
+    await page.locator("#email-current-password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Send confirmation link" }).click();
+    const mail = await lastEmail(newEmail, /Confirm your new email/);
+    return { newEmail, mail, link: linkIn(mail.text, "/verify-email/") };
+  }
+
+  // Click the button on a page that is already open, and wait for the answer
+  async function clickOpenPage(page: Page) {
+    const answered = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/verify-email/"));
+    await button(page).click();
+    await answered;
+  }
+
+  test("logged out: refused by the server and the page", async ({ page }) => {
+    const { link } = await requestChange(page);
+    await page.goto(link);
+    await expect(button(page)).toBeVisible();
+    // The login is gone when the button is clicked
+    await page.context().clearCookies();
+    await clickOpenPage(page);
+    expect(await mimsEmail(), "a logged-out click must not change the email").toBe("mim@lab.test");
+    await expect(page.getByText("Log in to the account this link was sent for")).toBeVisible();
+
+    await page.goto(link);
+    await expect(page.getByRole("heading", { name: "Log in first" })).toBeVisible();
+    await expect(button(page)).toHaveCount(0);
+  });
+
+  test("a different account: refused by the server and the page", async ({ page }) => {
+    const { link } = await requestChange(page);
+    await page.goto(link);
+    await expect(button(page)).toBeVisible();
+    await switchUser(page, "arif@lab.test");
+    await clickOpenPage(page);
+    expect(await mimsEmail(), "another account must not confirm it").toBe("mim@lab.test");
+    expect((await dbQuery("select email from users where id = ?", [userId("arif")]))[0].email).toBe("arif@lab.test");
+    await expect(page.getByText("Log in to the account this link was sent for")).toBeVisible();
+
+    await page.goto(link);
+    await expect(page.getByText("This link is for a different account")).toBeVisible();
+    await expect(button(page)).toHaveCount(0);
+  });
+
+  test("the same account: works, also after logging in from the link", async ({ page }) => {
+    const { link, newEmail } = await requestChange(page);
+    await page.context().clearCookies(); // e.g. the link is opened on a phone
+    await page.goto(link);
+    await page.getByRole("link", { name: "Log in to continue" }).click();
+    await expect(page.getByRole("heading", { name: "Log in to your account" })).toBeVisible();
+    await page.getByLabel("Email").fill("mim@lab.test");
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Log in" }).click();
+    await button(page).click();
+    await expect(page).toHaveURL(/\/account\?email-changed=1$/);
+    expect(await mimsEmail()).toBe(newEmail);
+  });
+
+  test("the email says someone asked, and to ignore it if it wasn't you", async ({ page }) => {
+    const { mail } = await requestChange(page);
+    expect(mail.text).toContain("Someone asked to use this email address for their ResearchHub account");
+    expect(mail.text).toContain("If this wasn't you, ignore this email");
   });
 });

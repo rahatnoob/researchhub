@@ -2,14 +2,14 @@
 
 The app's security status. It covers the two reviews done before going
 live, a third review of the features added after that, and a fourth
-round of fixes (#12 to #21).
+round of fixes (#12 to #22).
 Each fix has a Playwright test, and each test failed on the old code
 before the fix (except where noted).
 
-**Status:** 21 issues found: 20 fixed in code (2 of them hardening of
+**Status:** 22 issues found: 21 fixed in code (2 of them hardening of
 problems that couldn't be reached), and #7 resolved by email
 verification once email is set up (see the summary table).
-Full suite: 219 tests pass, and `npm run lint` and `npm run build` pass.
+Full suite: 223 tests pass, and `npm run lint` and `npm run build` pass.
 
 ---
 
@@ -38,6 +38,7 @@ Full suite: 219 tests pass, and `npm run lint` and `npm run build` pass.
 | 19 | The venue could be changed, and the paper resubmitted unapproved, during a revision | Medium | Fixed |
 | 20 | People who left a group still got its notifications | Low | Fixed |
 | 21 | Names could carry links into emails | Low | Fixed |
+| 22 | A "change email" link worked for anyone who clicked it | Medium | Fixed |
 
 ---
 
@@ -194,9 +195,9 @@ abusive file…" (deep nesting, 1,100 entries, broken files).
 
 ---
 
-## Fourth round (#12 to #21)
+## Fourth round (#12 to #22)
 
-The tests for #13 to #21 are in `hardening.spec.ts`. No database migration was needed.
+The tests for #13 to #22 are in `hardening.spec.ts`. No database migration was needed.
 
 ### 12. Change-email links survived a password change — fixed
 **Problem:** someone who got into an account (and knew its password) could
@@ -237,8 +238,8 @@ a change and after an admin reset. The emails never contain a password.
 the emailed link confirmed *their* account.
 
 **Fix:** the link works only while logged in as that same account. Others are
-asked to log in first. The page and the action both check. Change-email links
-still work logged out, as before.
+asked to log in first. The page and the action both check. (Change-email links
+followed in #22.)
 
 ### 16. Two-step setup started without the password — fixed
 **Problem:** someone with a stolen session (or at an unlocked computer) could
@@ -286,6 +287,19 @@ verification email.
 addresses with common endings, and line breaks. Names like "Dr.Khan" still
 work. The verification email no longer contains the name.
 
+### 22. "Change email" links worked for anyone — fixed
+**Problem:** the link needed no login. Someone could ask to change their
+account's email to *your* address, and your one click on the emailed link
+confirmed it: their account then showed your address as verified. That could
+also get them into groups that had invited your address.
+
+**Fix:** like "verify" links (#15), the link works only while logged in as the
+account that asked. The page and `confirmEmailLink` both check. The email now
+says that someone asked to use the address, and to ignore it if it wasn't you.
+
+The tests for #12 now log in with the new password before using the old link,
+so they still prove that the link itself was cancelled.
+
 ---
 
 ## Checked, nothing to fix
@@ -308,5 +322,5 @@ work. The verification email no longer contains the name.
 ## Worth knowing
 - **A push endpoint follows the last person who signed up with it.** If two people use the same browser profile one after the other, notifications go to whoever enabled them last. That is how push works on a shared device. Endpoints are secret, long URLs, so nobody can take over someone else's.
 - **Unsubscribe links don't expire.** They can only turn emails *off* for the person they were sent to, and the setting can be turned back on under My account.
-- **A small race remains in #12.** An email change requested in the same split second as a password change could be saved just after the old links were cancelled. It needs the old password and exact timing, and the old address is always told.
+- **The split-second gap in #12 is closed by #22.** An email change requested at the very moment of a password change could still be saved just after the old links were cancelled. That link is now useless to an attacker: it needs a login to the account, and the password change ended their sessions and replaced the password they knew.
 - **The IP address comes from the `x-forwarded-for` header,** which is safe on Vercel because Vercel sets it. On another host, people could fake it and get around the per-address limits.

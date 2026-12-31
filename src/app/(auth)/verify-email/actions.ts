@@ -23,11 +23,13 @@ export async function confirmEmailLink(_prev: FormState, formData: FormData): Pr
   const [user] = await db.select({ id: users.id, email: users.email, disabled: users.disabled }).from(users).where(eq(users.id, found.userId));
   if (!user || user.disabled) return { message: "This account can't be changed. Please contact your lab admin." };
 
+  // Only the account's own login may use these links. Otherwise someone could
+  // sign up with YOUR address, or ask to change their email to it, and have
+  // you confirm it with one click.
+  const current = await getCurrentUser();
+  if (current?.id !== user.id) return { message: "Log in to the account this link was sent for, then open the link again." };
+
   if (found.purpose === "verify") {
-    // Only the account's own login may use this link. Otherwise someone could
-    // sign up with YOUR address and have you confirm it with one click.
-    const current = await getCurrentUser();
-    if (current?.id !== user.id) return { message: "Log in to the account this link was sent for, then open the link again." };
     // consumeEmailToken refuses a token another request used a moment ago
     if (!(await consumeEmailToken(found.id))) return { message: "This link has expired or was already used." };
     await db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, user.id));

@@ -330,8 +330,9 @@ test.describe("change email", () => {
 test.describe("a password change cancels pending email links", () => {
   const NEW_PASSWORD = "BrandNewSecret42";
 
-  // Mim's account asks for a new address. The "attacker" (a logged-out browser)
-  // already has the link's page open, and also holds an unused reset link.
+  // Mim's account asks for a new address. The "attacker" (a second browser that
+  // is logged in to Mim's account too) already has the link's page open, and
+  // also holds an unused reset link.
   async function pendingLinks(page: Page, browser: Browser, errors: string[]) {
     const newEmail = `${unique("attacker")}@example.org`;
     await login(page, "mim@lab.test");
@@ -348,13 +349,23 @@ test.describe("a password change cancels pending email links", () => {
     await attacker.page.getByRole("button", { name: "Send reset link" }).click();
     const resetLink = linkIn((await lastEmail("mim@lab.test", /Reset your password/)).text, "/reset-password/");
 
+    await login(attacker.page, "mim@lab.test");
     await attacker.page.goto(link);
     await expect(attacker.page.getByRole("button", { name: "Use this email" })).toBeVisible();
     return { attacker, link, resetLink };
   }
 
   // Use the old links after the password change: nothing may happen
-  async function expectLinksCancelled({ attacker, link, resetLink }: Awaited<ReturnType<typeof pendingLinks>>) {
+  async function expectLinksCancelled({ attacker, link, resetLink }: Awaited<ReturnType<typeof pendingLinks>>, newPassword: string) {
+    // Change-email links also need the right login (issue 22). So log this
+    // browser in again with the NEW password: then only the cancelled link can
+    // be what stops it, which is what these tests are about.
+    await attacker.context.clearCookies();
+    const tab = await attacker.context.newPage();
+    await passwordStep(tab, "mim@lab.test", newPassword);
+    await expect(tab).toHaveURL(/\/(dashboard|account)$/);
+    await tab.close();
+
     // The button on the page that was already open: this proves the SERVER
     // refuses, not just that the page stops showing a button
     const answered = attacker.page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/verify-email/"));
@@ -381,7 +392,7 @@ test.describe("a password change cancels pending email links", () => {
     await page.getByLabel("Confirm new password").fill(NEW_PASSWORD);
     await page.getByRole("button", { name: "Set new password" }).click();
     await expect(page).toHaveURL(/\/login\?reset=1$/);
-    await expectLinksCancelled(pending);
+    await expectLinksCancelled(pending, NEW_PASSWORD);
   });
 
   test("changing the password on the account page", async ({ page, browser, browserErrors }) => {
@@ -391,7 +402,7 @@ test.describe("a password change cancels pending email links", () => {
     await page.getByLabel("Confirm new password").fill(NEW_PASSWORD);
     await page.getByRole("button", { name: "Change password" }).click();
     await expect(page.getByText("Password changed.").first()).toBeVisible();
-    await expectLinksCancelled(pending);
+    await expectLinksCancelled(pending, NEW_PASSWORD);
   });
 
   test("an admin resetting the password", async ({ page, browser, browserErrors }) => {
@@ -401,9 +412,9 @@ test.describe("a password change cancels pending email links", () => {
     await admin.page.goto("/admin/users");
     admin.page.on("dialog", (d) => d.accept());
     await admin.page.getByRole("row", { name: "Mim Akter" }).getByRole("button", { name: "Reset password" }).click();
-    await expect(admin.page.getByTestId("temp-password")).toBeVisible();
+    const temp = (await admin.page.getByTestId("temp-password").innerText()).trim();
     await admin.context.close();
-    await expectLinksCancelled(pending);
+    await expectLinksCancelled(pending, temp);
   });
 });
 

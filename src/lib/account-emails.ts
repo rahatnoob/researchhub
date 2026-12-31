@@ -7,6 +7,7 @@
 import "server-only";
 import { createEmailToken } from "./email-tokens";
 import { renderEmail, sendEmail, sendEmailLater } from "./email";
+import { getSettings } from "./settings";
 
 // Sent after sign-up and by the "Resend link" button. Waits for the send,
 // so the page can say whether it worked. The name isn't in it: anyone can sign
@@ -45,17 +46,23 @@ export function sendResetEmailLater(user: { id: string; email: string }) {
   );
 }
 
-// Change of email: the link goes to the NEW address, a notice to the OLD one
+// Change of email: the link goes to the NEW address, a notice to the OLD one.
+// The new address may belong to a stranger, so the email says what was asked.
 export async function sendChangeEmailLinks(user: { id: string; email: string }, newEmail: string) {
   const token = await createEmailToken(user.id, "change_email", newEmail);
+  const { labName } = await getSettings(); // "ResearchHub" unless an admin renamed the site
   const result = await sendEmail(
     await renderEmail({
       to: newEmail,
       subject: "Confirm your new email address",
       heading: "Confirm your new email address",
-      paragraphs: [`Click the button to use ${newEmail} for your account. The link works for 24 hours.`],
+      paragraphs: [
+        `Someone asked to use this email address for their ${labName} account.`,
+        "If this was you, click the button while logged in to that account. The link works for 24 hours.",
+        "If this wasn't you, ignore this email. Nothing will change.",
+      ],
       button: { label: "Use this email", path: `/verify-email/${token}` },
-      footer: "If you didn't ask for this, you can ignore this email.",
+      footer: "You're receiving this because someone entered this address.",
     }),
   );
   sendEmailLater(

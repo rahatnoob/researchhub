@@ -86,7 +86,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <Card>
             <h2 className="font-semibold text-slate-900">Change email</h2>
             <p className="mt-1 mb-4 text-sm text-slate-600">
-              We&apos;ll send a link to the new address. Your email changes only when you click it.
+              We&apos;ll send a link to the new address. Your email changes only when you open it and confirm, logged in to this account.
             </p>
             <ChangeEmailForm />
           </Card>

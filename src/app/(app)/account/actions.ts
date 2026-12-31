@@ -187,7 +187,7 @@ export async function requestEmailChange(_prev: FormState, formData: FormData): 
 
   const sent = await sendChangeEmailLinks(user, newEmail);
   if (!sent.ok) return { message: "We couldn't send the email just now. Please try again later.", values };
-  return { success: `We've sent a link to ${newEmail}. Your email changes when you click it.` };
+  return { success: `We've sent a link to ${newEmail}. Open it while logged in to this account to finish.` };
 }
 
 
